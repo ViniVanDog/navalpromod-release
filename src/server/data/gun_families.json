@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "source": "Current client CannonTemplate IDs after the existing Elite-cannon merge; range SortingGroup is intentionally not used as a family identifier.",
+  "families": {
+    "medium": {"label": "Médio", "name": "Medium guns", "templateIds": [65, 66, 67, 68, 69, 70, 72, 73, 693]},
+    "congreve": {"label": "Congreve", "name": "Congreves", "templateIds": [1711, 1712, 2046, 2047, 2048, 2049, 2050]},
+    "long": {"label": "Longo", "name": "Long guns", "templateIds": [57, 58, 59, 60, 61, 62, 63, 64, 692]},
+    "navy": {"label": "Navy", "name": "Navy guns", "templateIds": [2051, 2052, 2053, 2054, 2055, 2056, 2058, 2059]},
+    "blomefield": {"label": "Blomefield", "name": "Blomefields", "templateIds": [1582, 2041, 2042, 2043, 2044, 2045, 2057, 2065]},
+    "carronade": {"label": "Carronada", "name": "Carronades", "templateIds": [50, 51, 52, 53, 54, 55]},
+    "obusier": {"label": "Obusier", "name": "Obusiers", "templateIds": [2060, 2061, 2062, 2063, 2064]}
+  }
+}

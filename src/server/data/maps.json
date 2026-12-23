@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "status": "local-pilot",
+  "serverTile": {
+    "name": "promod-5v5",
+    "friendlyName": "Promod",
+    "manifestPosition": 2
+  },
+  "teamSize": 5,
+  "historicalContextSource": "User brief, 2026-10-28; dates are retained as supplied, not independently verified.",
+  "maps": [
+    {
+      "id": "santa-catarina",
+      "bay": true,
+      "name": "Santa Catarina",
+      "gamePorts": [
+        {
+          "id": "467",
+          "name": "Ilha de Santa Catarina"
+        },
+        {
+          "id": "671",
+          "name": "Nossa Senhora do Desterro"
+        }
+      ],
+      "historicalRegion": "Terras de Castela",
+      "scenarios": [
+        {
+          "id": "landing-1777",
+          "name": "The landing",
+          "dateLabel": "23 February 1777"
+        }
+      ],
+      "tier": {
+        "status": "undecided",
+        "allowedRates": null
+      },
+      "waterProfile": null,
+      "battleProfile": null,
+      "enabled": false,
+      "teamNations": [
+        4,
+        2
+      ]
+    },
+    {
+      "id": "santos",
+      "bay": true,
+      "name": "Santos",
+      "gamePorts": [
+        {
+          "id": "669",
+          "name": "Santos"
+        }
+      ],
+      "historicalRegion": "São Vicente",
+      "scenarios": [
+        {
+          "id": "bay-fight-1583",
+          "name": "The bay fight",
+          "dateLabel": "3 February 1583"
+        }
+      ],
+      "tier": {
+        "status": "undecided",
+        "allowedRates": null
+      },
+      "waterProfile": null,
+      "battleProfile": null,
+      "enabled": false,
+      "teamNations": [
+        2,
+        1
+      ]
+    },
+    {
+      "id": "guanabara",
+      "bay": true,
+      "name": "Guanabara Bay",
+      "gamePorts": [
+        {
+          "id": "666",
+          "name": "Rio de Janeiro"
+        }
+      ],
+      "historicalRegion": "São Vicente",
+      "scenarios": [
+        {
+          "id": "fort-coligny-1560",
+          "name": "Fort Coligny",
+          "dateLabel": "17 March 1560"
+        },
+        {
+          "id": "duclerc-1710",
+          "name": "Duclerc",
+          "dateLabel": "19 September 1710"
+        },
+        {
+          "id": "duguay-trouin-1711",
+          "name": "Duguay-Trouin",
+          "dateLabel": "September 1711"
+        }
+      ],
+      "tier": {
+        "status": "undecided",
+        "allowedRates": null
+      },
+      "waterProfile": null,
+      "battleProfile": null,
+      "enabled": false,
+      "teamNations": [
+        4,
+        3
+      ]
+    },
+    {
+      "id": "todos-os-santos",
+      "bay": true,
+      "name": "Baía de Todos os Santos",
+      "gamePorts": [
+        {
+          "id": "668",
+          "name": "Salvador"
+        }
+      ],
+      "historicalRegion": null,
+      "scenarios": [
+        {
+          "id": "fall-of-salvador-1624",
+          "name": "The fall of Salvador",
+          "dateLabel": "May 1624"
+        },
+        {
+          "id": "recapture-1625",
+          "name": "The recapture",
+          "dateLabel": "April–May 1625"
+        },
+        {
+          "id": "failed-assault-1638",
+          "name": "The failed assault",
+          "dateLabel": "17–18 May 1638"
+        }
+      ],
+      "tier": {
+        "status": "undecided",
+        "allowedRates": null
+      },
+      "waterProfile": null,
+      "battleProfile": null,
+      "enabled": false,
+      "teamNations": [
+        4,
+        5
+      ]
+    },
+    {
+      "id": "recife",
+      "bay": false,
+      "name": "Recife",
+      "gamePorts": [
+        {
+          "id": "665",
+          "name": "Recife"
+        }
+      ],
+      "historicalRegion": null,
+      "scenarios": [
+        {
+          "id": "lancaster-1595",
+          "name": "Lancaster",
+          "dateLabel": "About 30 March 1595"
+        },
+        {
+          "id": "olinda-recife-1630",
+          "name": "Olinda with Recife",
+          "dateLabel": "February–March 1630"
+        }
+      ],
+      "tier": {
+        "status": "undecided",
+        "allowedRates": null
+      },
+      "waterProfile": null,
+      "battleProfile": null,
+      "enabled": false,
+      "teamNations": [
+        4,
+        5
+      ]
+    },
+    {
+      "id": "sao-luis",
+      "bay": true,
+      "name": "São Luís",
+      "gamePorts": [
+        {
+          "id": "707",
+          "name": "Upaon-açu"
+        }
+      ],
+      "historicalRegion": "Maranhão",
+      "scenarios": [
+        {
+          "id": "guaxenduba-1614",
+          "name": "Guaxenduba",
+          "dateLabel": "19 November 1614"
+        },
+        {
+          "id": "fort-saint-louis-1615",
+          "name": "Fort Saint-Louis",
+          "dateLabel": "3 November 1615"
+        }
+      ],
+      "tier": {
+        "status": "confirmed",
+        "allowedRates": [
+          7,
+          6,
+          5
+        ]
+      },
+      "modes": [
+        "coastal"
+      ],
+      "waterProfile": "shallow",
+      "battleProfile": {
+        "scene": "level1SUN_OWI_Solo",
+        "terrainCentre": [
+          77000,
+          1018000
+        ],
+        "worldScale": 0.4288,
+        "status": "local-pilot; real-client terrain and draft acceptance pending",
+        "terrainPackage": "brazil-complete-coastal-32km"
+      },
+      "enabled": true,
+      "teamNations": [
+        4,
+        3
+      ]
+    }
+  ]
+}

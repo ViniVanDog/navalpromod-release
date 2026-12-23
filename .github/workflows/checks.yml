@@ -1,0 +1,48 @@
+# Runs on every push and pull request: the parts of src/tools/test_all.sh
+# --quick that need no game data, plus the battle server build. Tests that
+# read src/server/gamedata/ skip here (requires_gamedata); the full suite
+# still runs locally with the data, the arena pack and NA_GAME_DIR.
+name: checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+      - name: Rules doc is current
+        run: python3 tools/rules_doc.py --check
+      - name: Official rulesets
+        run: python3 tools/ruleset.py --check
+      - name: Python suite
+        run: python3 -m unittest discover -s tests -t .
+      - name: Build the lobby
+        run: bash lobby/build.sh
+      - name: Lobby unit tests
+        run: lobby/bin/promod-lobby-tests | tee "$RUNNER_TEMP/lobby-tests.log"; grep -qF "| 0 failed |" "$RUNNER_TEMP/lobby-tests.log"
+      - name: Build the battle server
+        run: WERROR=1 bash native/build.sh
+      - name: RakNet patches
+        run: bash native/tests/raknet.sh
+      - name: Battle guard and file tests
+        run: bash native/tests/run.sh
+      - name: Client logic
+        run: bash ../client/tests/run.sh
+      - name: Update download limits
+        run: python3 tools/e2e_download_limits.py
+      - name: Update fallback and refusals
+        run: python3 tools/e2e_update_fallback.py

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The loader's plain-C# parts (no Unity, no game), checked without the game. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- The loader reads the Windows registry; the game runs it on Windows or Proton. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>promod-client-tests</AssemblyName>
+    <RootNamespace>Promod.Client</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../loader/Rules.cs" Link="loader/Rules.cs" />
+    <Compile Include="../loader/Ping.cs" Link="loader/Ping.cs" />
+    <Compile Include="../loader/ArenaPack.cs" Link="loader/ArenaPack.cs" />
+    <Compile Include="../loader/LobbySession.cs" Link="loader/LobbySession.cs" />
+    <Compile Include="../loader/GameFileChecks.cs" Link="loader/GameFileChecks.cs" />
+    <Compile Include="../loader/ServerInfo.cs" Link="loader/ServerInfo.cs" />
+    <Compile Include="../loader/Profile.cs" Link="loader/Profile.cs" />
+    <Compile Include="../loader/HoverPreview.cs" Link="loader/HoverPreview.cs" />
+    <Compile Include="../loader/FrameWindow.cs" Link="loader/FrameWindow.cs" />
+    <Compile Include="../loader/UpdateChecks.cs" Link="loader/UpdateChecks.cs" />
+    <Compile Include="../loader/ReleaseKey.cs" Link="loader/ReleaseKey.cs" />
+    <Compile Include="../loader/Limits.cs" Link="loader/Limits.cs" />
+    <Compile Include="../loader/ItemRules.cs" Link="loader/ItemRules.cs" />
+    <!-- tests/items and tests/certificate are their own programs (the game's classes; need NA_GAME_DIR). -->
+    <Compile Remove="items/**;certificate/**;installer-logic/**" />
+    <EmbeddedResource Include="../../server/data/nostalgia_items.tsv" LogicalName="nostalgia_items.tsv" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The game ships its own Newtonsoft.Json; the API used here is the same. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <Compile Include="../loader/OfficialLoadouts.cs" Link="loader/OfficialLoadouts.cs" />
+    <Compile Include="../loader/BrowserRules.cs" Link="loader/BrowserRules.cs" />
+    <Compile Include="../loader/Lang.cs" Link="loader/Lang.cs" />
+    <Compile Include="../loader/LocalGame.cs" Link="loader/LocalGame.cs" />
+    <Compile Include="../loader/LanDiscovery.cs" Link="loader/LanDiscovery.cs" />
+    <Compile Include="../loader/SettingsRules.cs" Link="loader/SettingsRules.cs" />
+    <Compile Include="../loader/LanguageChoice.cs" Link="loader/LanguageChoice.cs" />
+    <Compile Include="../loader/Tls.cs" Link="loader/Tls.cs" />
+    <!-- navalpromod:// server links: the rules, the Windows handler's checks
+         and the installer's registration (LinkTests.cs). -->
+    <Compile Include="../loader/JoinLink.cs" Link="loader/JoinLink.cs" />
+    <Compile Include="../joinlink/Handler.cs" Link="joinlink/Handler.cs" />
+    <Compile Include="../installer/ProtocolLink.cs" Link="installer/ProtocolLink.cs" />
+    <EmbeddedResource Include="../loader/official_loadouts.json" LogicalName="official_loadouts.json" />
+    <EmbeddedResource Include="../loader/art/flags/*.png" LogicalName="flags/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../loader/lang/*.json" LogicalName="lang/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

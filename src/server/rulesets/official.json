@@ -1,0 +1,81 @@
+{
+  "match": {
+    "files": {
+      "class_rules.json": "19430f6014eb03d856c97b34cf420f45b0fad512a26369e3bb38dc0ffe9b04b7",
+      "draft_rules.json": "7a3b2a1365274ecff9629b155a66daf205f2a0c6c082ed5c1258aa9053c1a9d4",
+      "gun_families.json": "88a5ddcf73a98d1b81567af3bb2d51d70b05b2183cbbea120d2a34732e47e195",
+      "nostalgia_sailing.tsv": "1e08e1e25f0e12b1c5f1acc13b0196b2614af6b97f60effd934ac318896e003d"
+    },
+    "hash": "8451d7136daa7076b925173945575a502686da1963ec77014ecd973224d8663a",
+    "label": "Match 5v5",
+    "values": {
+      "battle.botMatchAim": true,
+      "battle.botMaxMiss": 0.02,
+      "battle.botMaxOnPlayer": 0,
+      "battle.botRepairs": false,
+      "battle.botSkill": 0.7,
+      "battle.botSkillSpread": 0.1,
+      "battle.cannonDispersionScale": 0.8,
+      "battle.cannonFlightScale": 1.5,
+      "battle.daylight": "sweep",
+      "battle.fireChanceScale": 0.25,
+      "battle.floodingScale": 0.2,
+      "battle.leakRepairScale": 2.5,
+      "battle.leakRepairStopped": 3,
+      "battle.repairUses": 3,
+      "battle.spawnAngle": 45,
+      "battle.spawnDistanceMax": 800,
+      "battle.spawnDistanceMin": 400,
+      "battle.spawnGapMax": 3,
+      "battle.spawnGapMin": 2,
+      "battle.spawnRandom": true,
+      "format.banner": "captain",
+      "format.intermission": 12,
+      "format.minPerTeam": 5,
+      "format.readyUp": true,
+      "format.roundMinutes": 15,
+      "sailing.heelScale": 0.5,
+      "sailing.model": "nostalgia",
+      "sailing.sailRateScale": 1.25
+    }
+  },
+  "public": {
+    "files": {
+      "class_rules.json": "19430f6014eb03d856c97b34cf420f45b0fad512a26369e3bb38dc0ffe9b04b7",
+      "draft_rules.json": "7a3b2a1365274ecff9629b155a66daf205f2a0c6c082ed5c1258aa9053c1a9d4",
+      "gun_families.json": "88a5ddcf73a98d1b81567af3bb2d51d70b05b2183cbbea120d2a34732e47e195",
+      "nostalgia_sailing.tsv": "1e08e1e25f0e12b1c5f1acc13b0196b2614af6b97f60effd934ac318896e003d"
+    },
+    "hash": "f874b47ad0ea73843e7f33b8b782ecf697a21811e7d202d02f75381d7116d38f",
+    "label": "Public",
+    "values": {
+      "battle.botMatchAim": true,
+      "battle.botMaxMiss": 0.02,
+      "battle.botMaxOnPlayer": 0,
+      "battle.botRepairs": false,
+      "battle.botSkill": 0.7,
+      "battle.botSkillSpread": 0.1,
+      "battle.cannonDispersionScale": 0.8,
+      "battle.cannonFlightScale": 1.5,
+      "battle.daylight": "sweep",
+      "battle.fireChanceScale": 0.25,
+      "battle.floodingScale": 0.2,
+      "battle.leakRepairScale": 2.5,
+      "battle.leakRepairStopped": 3,
+      "battle.repairUses": 3,
+      "battle.spawnAngle": 45,
+      "battle.spawnDistanceMax": 800,
+      "battle.spawnDistanceMin": 400,
+      "battle.spawnGapMax": 3,
+      "battle.spawnGapMin": 2,
+      "battle.spawnRandom": true,
+      "format.intermission": 12,
+      "format.minPerTeam": 1,
+      "format.readyUp": false,
+      "format.roundMinutes": 15,
+      "sailing.heelScale": 0.5,
+      "sailing.model": "nostalgia",
+      "sailing.sailRateScale": 1.25
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The built loader's item changes on the game's own classes, without the
+       engine (server/tools/item_audit.py runs it). Needs NA_GAME_DIR. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>promod-client-items</AssemblyName>
+    <RootNamespace>Promod.Client.Items</RootNamespace>
+  </PropertyGroup>
+</Project>

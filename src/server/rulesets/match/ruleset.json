@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "label": "Match 5v5",
+  "note": "Formal 5v5: both teams full, then every captain presses Ready before the draft starts.",
+  "format": {"minPerTeam": 5, "readyUp": true, "roundMinutes": 15, "intermission": 12, "banner": "captain"},
+  "sailing": {"model": "nostalgia", "heelScale": 0.5, "sailRateScale": 1.25},
+  "battle": {"floodingScale": 0.2, "leakRepairScale": 2.5, "leakRepairStopped": 3,
+             "cannonFlightScale": 1.5, "cannonDispersionScale": 0.8,
+             "fireChanceScale": 0.25, "repairUses": 3,
+             "daylight": "sweep", "spawnRandom": true, "spawnDistanceMin": 400, "spawnDistanceMax": 800,
+             "spawnGapMin": 2, "spawnGapMax": 3, "spawnAngle": 45,
+             "botSkill": 0.7, "botSkillSpread": 0.1, "botMaxOnPlayer": 0, "botRepairs": false,
+             "botMatchAim": true, "botMaxMiss": 0.02}
+}

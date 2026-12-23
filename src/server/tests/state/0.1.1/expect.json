@@ -1,0 +1,69 @@
+{
+  "version": "0.1.1",
+  "maps": "santos@frigates, santos@coastal",
+  "careers": {
+    "Ana": {
+      "id": "human:753b7bded3ddef31cce7a2bbb6dfab357c4a12fc94c869c25a1ac3762324c6ee",
+      "lastReward": {
+        "generation": "ba6ee01b74b9a2f3c6b38838",
+        "rankAfter": 0,
+        "rankBefore": 0,
+        "xp": 0
+      },
+      "maxRank": false,
+      "name": "Ana",
+      "nextRankXP": 91,
+      "progress": 0.0,
+      "rank": 0,
+      "rankXP": 0,
+      "stats": {
+        "draws": 0,
+        "hullDamage": 0,
+        "kills": 0,
+        "losses": 0,
+        "rounds": 2,
+        "shipsLost": 0,
+        "wins": 2
+      },
+      "title": "Midshipman",
+      "xp": 0,
+      "xpToNext": 91
+    },
+    "Bea": {
+      "id": "human:ffbb7919a83de6922ec6de670d6c01633839aad8538c9446bd89f897cc330cf1",
+      "lastReward": {
+        "generation": "ba6ee01b74b9a2f3c6b38838",
+        "rankAfter": 0,
+        "rankBefore": 0,
+        "xp": 0
+      },
+      "maxRank": false,
+      "name": "Bea",
+      "nextRankXP": 91,
+      "progress": 0.0,
+      "rank": 0,
+      "rankXP": 0,
+      "stats": {
+        "draws": 0,
+        "hullDamage": 0,
+        "kills": 0,
+        "losses": 2,
+        "rounds": 2,
+        "shipsLost": 2,
+        "wins": 0
+      },
+      "title": "Midshipman",
+      "xp": 0,
+      "xpToNext": 91
+    }
+  },
+  "banned": [
+    {
+      "key": "03eac6cd056d7d161093ee9cf10f0b83"
+    },
+    {
+      "ip": "127.0.0.4"
+    }
+  ],
+  "mapAfterRestart": "santos@frigates"
+}

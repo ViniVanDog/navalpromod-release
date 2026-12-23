@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The in-game part of Promod: browser, lobby and the battle hand-off.
+       Builds against the game's own assemblies, which are not in this
+       repository: set NA_GAME_DIR to your Naval Action folder (or pass
+       -p:GameManagedDir=.../Client_Data/Managed). -->
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Promod.Client</AssemblyName>
+    <RootNamespace>Promod.Client</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <_FindDependencies>false</_FindDependencies>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(NA_GAME_DIR)/Client_Data/Managed</GameManagedDir>
+    <!-- A patched clone keeps the shipped assembly as .pristine.dll. -->
+    <GameAssembly Condition="Exists('$(GameManagedDir)/Assembly-CSharp.pristine.dll')">$(GameManagedDir)/Assembly-CSharp.pristine.dll</GameAssembly>
+    <GameAssembly Condition="'$(GameAssembly)' == ''">$(GameManagedDir)/Assembly-CSharp.dll</GameAssembly>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="UnityEngine"><HintPath>$(GameManagedDir)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(GameManagedDir)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(GameAssembly)</HintPath><Private>false</Private></Reference>
+    <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(GameManagedDir)/Assembly-CSharp-firstpass.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Naval.Protocol"><HintPath>$(GameManagedDir)/Naval.Protocol.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Naval.Model"><HintPath>$(GameManagedDir)/Naval.Model.dll</HintPath><Private>false</Private></Reference>
+    <!-- Types of the game's chat window (PromodBattleChat); nothing connects. -->
+    <Reference Include="Matrix"><HintPath>$(GameManagedDir)/Matrix.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Ionic.Zip"><HintPath>$(GameManagedDir)/Ionic.Zip.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Steamworks.NET"><HintPath>$(GameManagedDir)/Steamworks.NET.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(GameManagedDir)/Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <EmbeddedResource Include="official_loadouts.json" LogicalName="official_loadouts.json" />
+    <!-- The lobby's pictures (PromodTeamPick): Promod's own, not the game's. -->
+    <EmbeddedResource Include="art/team-a.jpg" LogicalName="art/team-a.jpg" />
+    <EmbeddedResource Include="art/team-b.jpg" LogicalName="art/team-b.jpg" />
+    <EmbeddedResource Include="art/harbour.jpg" LogicalName="art/harbour.jpg" />
+    <EmbeddedResource Include="art/flags/*.png" LogicalName="flags/%(Filename)%(Extension)" />
+    <!-- Let's Encrypt's two roots, for the master's certificate (PublicCertificate.cs). -->
+    <EmbeddedResource Include="public_roots.pem" LogicalName="public_roots.pem" />
+    <!-- The lobby's own copy: both sides restore the same items (ItemRules.cs). -->
+    <EmbeddedResource Include="../../server/data/nostalgia_items.tsv" LogicalName="nostalgia_items.tsv" />
+    <!-- Every Promod text, one file per language (Lang). -->
+    <EmbeddedResource Include="lang/*.json" LogicalName="lang/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

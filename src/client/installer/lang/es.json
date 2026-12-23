@@ -1,0 +1,21 @@
+{
+  "language": "Idioma: {0}. Pulsa Enter para mantenerlo o escribe un número:",
+  "updates": "¿Activar las actualizaciones automáticas? Promod siempre pregunta antes de instalar. [s/N]",
+  "yes": "s si sí y yes",
+  "done": "Instalación completada.",
+  "updated": "Actualización completada.",
+  "start": "Abre el juego con el acceso directo \"Naval Action Promod\" del escritorio.",
+  "start_file": "Abre el juego con {0}",
+  "start_linux": "Añade {0} a Steam como juego que no es de Steam y ábrelo con Proton.",
+  "steam": "Deja Steam abierto mientras juegas.",
+  "close": "Pulsa Enter para cerrar.",
+  "failed": "La instalación ha fallado: {0}",
+  "update_failed": "La actualización ha fallado: {0}",
+  "details": "Detalles: {0}",
+  "not_found": "No se ha encontrado Naval Action en Steam. Instálalo allí y vuelve a abrir este instalador.",
+  "not_game": "{0} no es una carpeta de Naval Action.",
+  "unknown_build": "este Naval Action no es la versión que Promod conoce. Verifica los archivos del juego en Steam y vuelve a abrir este instalador.",
+  "share_space": "No hay espacio libre para una copia completa ({0} MB), así que Promod comparte los archivos del juego con Steam. Después de una actualización del juego en Steam, vuelve a abrir este instalador.",
+  "open_folder": "Otras cuentas de este PC pueden cambiar {0}. Si otras personas usan este PC, instala Promod en una carpeta tuya.",
+  "unprotected": "No se ha podido limitar quién puede cambiar la carpeta de Promod ({0}). Es posible que otras cuentas de este PC puedan cambiarla."
+}

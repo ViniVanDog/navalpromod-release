@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "note": "Where each Promod arena's land comes from. base: the map package players install (the open world's). An arena whose source is the base stays at its own place (towns and forts drawn); any other source is cut into a small piece and set in open ocean on the same canvas, where the client pastes it only on the Promod tile. modes: source and piece box per battle set; arenas: per-arena overrides, e.g. {\"guanabara\": {\"coastal\": {\"source\": \"warped\"}}}.",
+  "base": "warped",
+  "sources": {
+    "warped": "var/coast-32km-warped",
+    "unwarped": "var/coast-32km-complete"
+  },
+  "modes": {
+    "line": {"source": "warped", "boxKm": 96},
+    "frigates": {"source": "warped", "boxKm": 80},
+    "coastal": {"source": "unwarped", "boxKm": 64}
+  },
+  "arenas": {},
+  "oceanMarginKm": 100,
+  "edgeFeatherPixels": 6
+}

@@ -1,0 +1,33 @@
+# Game data: made by src/server/tools/prepare.py; releases carry it encoded as gamedata.pak.
+/src/server/gamedata
+/src/server/gamedata.pak
+/src/server/arenas*
+/src/server/state/
+/src/server/server.cfg
+# Native builds (.deps/ held RakNet before it moved to src/server/third_party/).
+/src/server/native/.deps/
+/src/server/native/.build/
+/src/server/native/bin/
+/src/server/steam_bridge/bin/
+/src/server/tools/battle_probe/bin/
+libsteam_api.so
+steam_api64.dll
+# Client builds and anything taken from the game.
+/src/client/**/bin/
+/src/client/**/obj/
+/src/client/**/game/
+/src/client/**/.deps/
+*.dll
+*.exe
+# Python and local tools.
+__pycache__/
+*.pyc
+.venv*/
+*.sqlite3
+/var/
+/dist/
+/src/client/installer/publish/
+/src/server/lobby/.build/
+/src/server/lobby/bin/
+# native/tests/fuzz.sh: its corpus and any crash it finds.
+/src/server/native/fuzz/

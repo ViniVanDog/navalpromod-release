@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "status": "local-demo",
+  "woodBuilds": {
+    "fast": [2366, 2378],
+    "structure": [2356, 2377],
+    "bow": [2356, 2371],
+    "broadside": [2359, 2371],
+    "stern": [2359, 2377],
+    "thick": [2365, 2377],
+    "repair": [2365, 2371],
+    "crew": [2365, 2376],
+    "leaks": [2364, 2377]
+  },
+  "excludedPresets": ["Victory", "BrigMR"],
+  "gunFamilies": {
+    "byRate": ["medium", "medium", "long"],
+    "fallback": "medium",
+    "note": "Default battery by the hull's place in the set's rates (largest, middle, smallest): Medium for the 2 and 2, Long for the 1 (user 2026-11-01: Congreve reloads too slowly). A deck the family cannot fit takes the fallback; mortars and decks neither fits keep the hull's own gun. The carronade options stay. Proposal from formula stats, not measured in battle."
+  },
+  "sharedBansPerTeam": 1,
+  "banPool": {"upperShare": 0.25, "note": "Default for a set without its own bans: one ban per team; the map's pool sorted by BR, only the top quarter can be banned, the lowest 3/4 never (ties at the cut included). The AI bans at random within the pool."},
+  "distinctBans": true,
+  "crossTeamMirrors": true,
+  "pickOrder": [0, 1, 1, 0, 0, 1, 1, 0, 0, 1],
+  "modeCycle": ["line", "frigates", "coastal"],
+  "engagement": {
+    "seconds": 180,
+    "grace": 300,
+    "damage": 2,
+    "mercy": 3,
+    "note": "Anti-flee countdown, passed to the battle server: each ship must hit an enemy or be hit by one within 'seconds' (allied hits do not count); the first countdown lasts at least 'grace' seconds from the start while the fleets close. Once it runs out the ship loses 'damage' % of its structure every 10 s until it engages again. mercy: a side with no captain, down to its last ship against this many afloat, gives the round up at once (0 off); a side with captains concedes by vote. Guesses to tune."
+  },
+  "phaseSeconds": {
+    "bans": 30,
+    "pick": 20,
+    "claim": 15,
+    "loadout": 180
+  },
+  "sets": {
+    "line": {
+      "label": "Line",
+      "rates": [1, 2, 3],
+      "mode": "at-or-below",
+      "teamCap": 1075,
+      "bans": {"perTeam": 2, "classes": ["largest", "middle"], "note": "Two bans per team, in two simultaneous rounds, on the 1st and 2nd rates only."},
+      "note": "Two 1st rates, two 2nd rates and one 3rd rate, within 1075 BR. Unused BR is allowed."
+    },
+    "frigates": {
+      "label": "Frigates",
+      "rates": [3, 4, 5],
+      "mode": "at-or-below",
+      "teamCap": 595,
+      "brSpread": 25,
+      "bans": {"perTeam": 2, "classes": ["largest", "middle"], "topCount": 8, "note": "Two bans per team, only on the 8 highest-BR 3rd/4th rates (the draft grid's first two rows of four; user 2026-11-01: bots banned too low). 570 to 595 starts with 1,835 legal lineups, and any four bans leave at least 67."},
+      "excludedPresets": ["Hercules", "Pandora", "Surprise"],
+      "note": "Two 3rd rates, two 4th rates and one 5th rate, from 570 to 595 BR: an exact total left the last pick one ship. The shallow-water 5th rates (Hercules, Pandora and Surprise, by NOSTALGIA's ship stats) sail in Coastal only."
+    },
+    "coastal": {
+      "label": "Coastal",
+      "rates": [5, 6, 7],
+      "mode": "at-or-below",
+      "teamCap": 265,
+      "brSpread": 25,
+      "bans": {"perTeam": 0, "note": "No bans: the draft goes straight to the picks."},
+      "note": "Two 5th rates, two 6th rates and one 7th rate, from 240 to 265 BR: at most brSpread under teamCap, so nobody can sink the team with the smallest ships."
+    }
+  },
+  "profiles": {
+    "line-standard": "line",
+    "line-special": "line",
+    "frigates-standard": "frigates",
+    "frigates-special": "frigates",
+    "coastal-standard": "coastal",
+    "coastal-special": "coastal"
+  }
+}

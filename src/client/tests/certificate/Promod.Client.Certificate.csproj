@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The loader's check of the master's public certificate, on the crypto
+       inside the game's own Assembly-CSharp. Needs NA_GAME_DIR (certificate.sh). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);MSB3277;CS1701;CS1702</NoWarn>
+    <AssemblyName>promod-client-certificate</AssemblyName>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(NA_GAME_DIR)/Client_Data/Managed</GameManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../loader/PublicCertificate.cs" Link="PublicCertificate.cs" />
+    <EmbeddedResource Include="../../loader/public_roots.pem" LogicalName="public_roots.pem" />
+    <Reference Include="Assembly-CSharp"><HintPath>$(GameManagedDir)/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

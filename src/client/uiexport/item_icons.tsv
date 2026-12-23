@@ -1,0 +1,83 @@
+# The restored items' icons (server/data/nostalgia_items.tsv): sprites of the game's own
+# Client_Data/resources.assets that no item uses any more. Both the path id and the name must match.
+# item	sprite path id	sprite name	item name
+107	31206	Modules_Fire_fitting	Open Magazine
+109	29847	Sail_upgrades	Light Canvas
+124	31206	Modules_Fire_fitting	Fireship
+142	30652	Modules_Pumps	Additional Brake Pumps
+144	30652	Modules_Pumps	Coles-Bentinck Pump
+155	31009	Modules_Hull_speed_refit	Bridgetown Frame Refit
+163	31009	Modules_Hull_speed_refit	Crooked Hull Refit
+165	31009	Modules_Hull_speed_refit	False Keel
+185	30510	Rig_upgrades	Mast Rake Aft
+187	30510	Rig_upgrades	Longleaf Pine Yards
+328	31727	Rig_Refits_01	Bovenwinds Refit
+329	31727	Rig_Refits_01	British Rig Refit
+330	31727	Rig_Refits_01	Elite British Rig Refit
+344	31727	Rig_Refits_01	Elite French Rig Refit
+345	31727	Rig_Refits_01	Elite Pirate Rig Refit
+347	31727	Rig_Refits_01	Elite Spanish Rig Refit
+348	31727	Rig_Refits_01	French Rig Refit
+401	30525	Modules_Ballast	Additional Ballast
+403	30525	Modules_Ballast	Trim by the Stern
+489	31727	Rig_Refits_01	Pirate Rig Refit
+493	30370	Modules_Bow_Figure	Bow figure - Thor
+494	31727	Rig_Refits_01	Spanish Rig Refit
+497	30541	Mast_Refits	Pino Ocote Masts
+538	30525	Modules_Ballast	Winged-out Ballast
+541	31336	Modules_Сrew_gunnery	British Gunnery Sergeant
+542	31009	Modules_Hull_speed_refit	Navy Hull Refit
+545	30541	Mast_Refits	Kiritimati Masts
+547	30536	Navigation	Naval Clock
+952	31884	Modules_Plating	Lead Sheathing
+953	30594	Modules_Ladders	Basic Ladders
+955	30241	Frame	Navy Structure Refit
+956	30241	Frame	Basic Hull Refit
+958	30241	Frame	Strong Bow and Stern
+960	30241	Frame	Compass Wood Knees
+961	32129	Planking	Cartagena Caulking Refit
+962	32129	Planking	Floating Battery
+964	32129	Planking	Navy Orlop Refit
+965	30841	Surgery	Basic Surgeon's Chest
+1126	31336	Modules_Сrew_gunnery	French Gunners
+1128	30841	Surgery	Doctor Blood's Chest
+1131	30841	Surgery	Navy Surgeon's Chest
+1133	30536	Navigation	Basic Quadrant
+1134	30536	Navigation	Improved Sextant
+1137	32129	Planking	Navy Planking
+1147	32153	Carriages	Swing Bed and Elevating Screw
+1151	30668	Rudder	Basic Light Rudder
+1153	31336	Modules_Сrew_gunnery	French Gunnery Sergeant
+1231	31777	Modules_Ammunition	Almeria Gunpowder
+1233	31777	Modules_Ammunition	Almeria Superior Gunpowder
+1395	30525	Modules_Ballast	Basic Ballast Relay
+1653	30085	Modules_Hammocks	Light Ship Hammocks
+1657	32153	Carriages	Basic Tackles Refit
+1659	30525	Modules_Ballast	Optimized Ballast
+1732	29847	Sail_upgrades	Cotton Sails
+1734	30085	Modules_Hammocks	Double hammocks
+1735	30510	Rig_upgrades	Light Blocks & Ropes
+1755	31136	Tools	Basic Carpentry Tools
+1758	32153	Carriages	Light Carriages
+1765	32302	Mast_upgrades	Navy Mast Bands
+1770	31137	Alcohol_rations	Extra Rum
+1771	31137	Alcohol_rations	Brandy Ration
+1775	31177	Modules_Crew_repairs	Northern Master Carpenters
+1777	31177	Modules_Crew_repairs	Apprentice Carpenters
+1780	31177	Modules_Crew_repairs	Journeyman Carpenters
+1802	31136	Tools	Steel Toolbox
+1811	31884	Modules_Plating	Wood Sheathing
+2999	31777	Modules_Ammunition	Guacata Gunpowder
+3000	31777	Modules_Ammunition	Guacata Superior Gunpowder
+3002	31777	Modules_Ammunition	Basic Weighted Gunpowder
+3003	31777	Modules_Ammunition	Navy Gunpowder
+3031	29847	Sail_upgrades	Basic Strong Sail
+3032	29847	Sail_upgrades	Navy Sails
+3049	31137	Alcohol_rations	Wine Ration
+3050	31137	Alcohol_rations	Navy Grog
+3056	31136	Tools	Sea Service Toolbox
+3102	30140	Modules_Sights_01	Notched Angles
+3103	30140	Modules_Sights_01	Congreve's Sight
+3105	30140	Modules_Sights_01	Pellew's Sights
+3129	32302	Mast_upgrades	Navy Mast Treatment
+3130	32302	Mast_upgrades	Improved Mast Tops

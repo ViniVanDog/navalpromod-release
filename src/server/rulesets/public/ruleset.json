@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "label": "Public",
+  "note": "Public servers: a round starts as soon as each team has one captain (1v1 up to 5v5), no ready-up.",
+  "format": {"minPerTeam": 1, "readyUp": false, "roundMinutes": 15, "intermission": 12},
+  "sailing": {"model": "nostalgia", "heelScale": 0.5, "sailRateScale": 1.25},
+  "battle": {"floodingScale": 0.2, "leakRepairScale": 2.5, "leakRepairStopped": 3,
+             "cannonFlightScale": 1.5, "cannonDispersionScale": 0.8,
+             "fireChanceScale": 0.25, "repairUses": 3,
+             "daylight": "sweep", "spawnRandom": true, "spawnDistanceMin": 400, "spawnDistanceMax": 800,
+             "spawnGapMin": 2, "spawnGapMax": 3, "spawnAngle": 45,
+             "botSkill": 0.7, "botSkillSpread": 0.1, "botMaxOnPlayer": 0, "botRepairs": false,
+             "botMatchAim": true, "botMaxMiss": 0.02}
+}

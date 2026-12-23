@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Exports the game's port fitting and officer-perk screens (layout and
+       sprites) from the player's own install into NAPromod/ui/, for the
+       native Promod lobby. Runs on the player's machine; no game art is
+       in this repository or in a Promod release. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>promod-uiexport</AssemblyName>
+    <RootNamespace>Promod.UiExport</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AssetsTools.NET" Version="3.0.4" />
+    <PackageReference Include="AssetsTools.NET.MonoCecil" Version="3.0.4" />
+    <PackageReference Include="AssetsTools.NET.Texture" Version="3.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Unity's class database (MIT, from UABEA), fetched by client/build.sh. -->
+    <EmbeddedResource Include=".deps/classdata.tpk" LogicalName="classdata.tpk" />
+    <EmbeddedResource Include="item_icons.tsv" LogicalName="item_icons.tsv" />
+  </ItemGroup>
+</Project>

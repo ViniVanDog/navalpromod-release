@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- promod-install: finds Naval Action in Steam, makes a Promod copy of it
+       (hard links where it can), patches the copy, exports the interface
+       art from it and makes a shortcut. The Steam folder is only read. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>promod-install</AssemblyName>
+    <RootNamespace>Promod.Installer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <LocalServerZip Condition="'$(LocalServerZip)' == ''">publish/local-server.zip</LocalServerZip>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../patcher/Promod.Patcher.csproj" />
+    <ProjectReference Include="../uiexport/Promod.UiExport.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The in-game loader, built by client/build.sh before this project. -->
+    <EmbeddedResource Include="../loader/bin/Promod.Client.dll" LogicalName="Promod.Client.dll" />
+    <!-- The Windows handler for navalpromod:// links, built by client/build.sh. -->
+    <EmbeddedResource Include="../joinlink/bin/promod-join.exe" LogicalName="promod-join.exe" />
+    <!-- The server of the game's Offline / LAN page, made by local-server.sh
+         once the Windows server is built (a release always is). -->
+    <EmbeddedResource Include="$(LocalServerZip)" LogicalName="local-server.zip" Condition="Exists('$(LocalServerZip)')" />
+    <!-- The installer's own texts (Texts.cs), one file per language. -->
+    <EmbeddedResource Include="lang/*.json" LogicalName="installer-lang/%(Filename)%(Extension)" />
+    <!-- The link rules the handler and the game share. -->
+    <Compile Include="../loader/JoinLink.cs" Link="JoinLink.cs" />
+  </ItemGroup>
+</Project>

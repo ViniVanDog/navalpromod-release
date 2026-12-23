@@ -1,0 +1,933 @@
+# NOSTALGIA books and upgrades restored on Vanilla ids (tools/prefab_extract/extract_nostalgia_items.py); game-derived
+lootclass	1	0.006532
+lootclass	2	0.006532
+lootclass	3	0.006532
+lootclass	4	0.006532
+lootclass	5	0.008837
+lootclass	6	0.017285
+lootclass	7	0.017285
+lootclass	8	0.000000
+book	1397	1384	20000	0	book:speed_turn	A Treatise on Square Sails Trim
+module	1384	1384	0	0	0	0	4	800	1	0	1	module:speed_turn	A Treatise on Square Sails Trim	A guide on sails trimming
+modifier	1384	NONE	0	0	0.05000000074505806	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+modifier	1384	NONE	0	0	-0.029999999329447746	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+book	1398	1385	20000	0	book:speed_turn	A Treatise on Staysails Trim
+module	1385	1385	0	0	0	0	4	800	1	0	1	module:speed_turn	A Treatise on Staysails Trim	A guide on staysails trimming
+modifier	1385	NONE	0	0	-0.029999999329447746	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+modifier	1385	NONE	0	0	0.05000000074505806	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+book	1093	188	20000	0	book:gunnery	Aiming
+module	188	188	0	0	0	0	0	17395	1	0	1	module:gunnery	Aiming	Pellew's guide on aiming
+modifier	188	DECK_ALL	1	1	0.0	-0.5	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+book	1101	212	20000	0	book:speed_turn	Ballast Tuning
+module	212	212	0	0	0	0	4	800	1	0	1	module:speed_turn	Ballast Tuning	How to stow ballast
+modifier	212	NONE	0	0	0.0	-3.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	212	NONE	0	0	0.0	0.44999998807907104	SHIP_MAX_SPEED:0
+book	1050	522	20000	0	book:crew	Boatswain
+module	522	522	0	0	0	0	1	800	1	0	1	module:crew	Boatswain	Experienced Boatswain Guide
+modifier	522	NONE	0	0	3.0	0.0	CREW_TRANSFER_SPEED:0
+book	1604	1593	20000	0	book:survival	Boatswain Combat Reports
+module	1593	1593	0	0	0	0	3	800	1	0	1	module:survival	Boatswain Combat Reports	Admilarty combat reports on crew distribution during repairs
+modifier	1593	ARMOR_ALL_SIDES	1	1	0.0	-5.0	REPAIR_MODULE_TIME:0
+modifier	1593	SAIL	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1593	RUDDER	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1593	WATER_PUMP	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1593	POWDER	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1593	NONE	0	1	-0.014999999664723873	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+modifier	1593	NONE	0	1	2.0	0.0	CREW_TRANSFER_SPEED:0
+book	1605	1594	20000	0	book:survival	Carpenter Combat Reports
+module	1594	1594	0	0	0	0	3	800	1	0	1	module:survival	Carpenter Combat Reports	Admiralty combat reports describing efficient repairs
+modifier	1594	REPAIR_ARMOR	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:0
+modifier	1594	REPAIR_SAIL	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	1594	REPAIR_GENERIC	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	1594	ARMOR_ALL_SIDES	1	0	0.0	-2.0	REPAIR_MODULE_TIME:0
+modifier	1594	SAIL	1	0	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1594	RUDDER	1	0	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1594	WATER_PUMP	1	0	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1594	POWDER	1	0	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1594	NONE	1	0	2.0	0.0	CREW_TRANSFER_SPEED:0
+modifier	1594	NONE	0	0	-0.009999999776482582	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+book	1059	677	20000	0	book:survival	Carpenters
+module	677	677	0	0	0	0	3	800	1	0	1	module:survival	Carpenter	Treatise on extra carpenter training
+modifier	677	REPAIR_ARMOR	1	0	0.004999999888241291	0.0	REPAIR_PERCENT:0
+modifier	677	REPAIR_SAIL	1	0	0.004999999888241291	0.0	REPAIR_PERCENT:1
+modifier	677	REPAIR_GENERIC	1	0	0.004999999888241291	0.0	REPAIR_PERCENT:1
+modifier	677	NONE	0	0	0.0	5.0	HOLE_DECREASE_RATE:0,RAM_DECREASE_RATE:1
+book	1053	152	20000	0	book:crew	Crew Shifts
+module	152	152	0	0	0	0	1	800	1	0	1	module:crew	Crew Shifts	Treatise on improved hammock
+modifier	152	CREW	0	0	0.0	5.0	MODULE_BASE_HP:0
+modifier	152	NONE	0	0	-10.0	0.0	HANDBOOK_MORALE_BONUS:0
+book	1439	1430	20000	0	book:survival	Expert Carpentry Handbook
+module	1430	1430	0	0	0	0	3	800	1	0	1	module:survival	Expert Carpentry Handbook	Everything a good carpenter should know
+modifier	1430	REPAIR_ARMOR	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:0
+modifier	1430	REPAIR_SAIL	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:1
+modifier	1430	REPAIR_GENERIC	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:1
+modifier	1430	NONE	0	0	0.0	7.5	HOLE_DECREASE_RATE:0,RAM_DECREASE_RATE:1
+modifier	1430	NONE	0	0	-0.0010000000474974513	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+book	1606	1599	20000	0	book:gunnery	Gunnery Combat Reports
+module	1599	1599	0	0	0	0	0	800	1	0	1	module:gunnery	Gunnery Combat Reports	Admiralty combat reports describing gunnery under fire
+modifier	1599	DECK_ALL	1	1	0.0	-1.0	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+book	1104	217	20000	0	book:speed_turn	Helm Training
+module	217	217	0	0	0	0	4	800	1	0	1	module:speed_turn	Helm Training	On improving the rudders
+modifier	217	NONE	0	0	0.0	1.0	SHIP_TURNING_SPEED:0
+modifier	217	NONE	0	1	0.0	-3.0	RUDDER_HALFTURN_TIME:0
+book	1087	543	20000	0	book:gunnery	Mortar Handbook
+module	543	543	0	0	0	0	0	800	1	0	1	module:gunnery	Mortar Handbook	The mortar handbook
+modifier	543	DECK_CENTRAL	0	1	0.0	-15.0	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+modifier	543	DECK_CENTRAL	1	0	0.0	5.0	CANNON_DISPERSION_REDUCTION_SPEED:0
+book	1652	1601	20000	0	book:speed_turn	Navy Loodsman Reports
+module	1601	1601	0	0	0	0	4	800	1	0	1	module:speed_turn	Navy Loodsman Reports	Well travelled loodsman who knows local waters well. Works in open world only.
+modifier	1601	NONE	0	0	0.0	1.25	SHIP_MAX_SPEED:0
+book	1068	162	20000	0	book:survival	Planking
+module	162	162	0	0	0	0	3	800	1	0	1	module:survival	Planking	Treatise on planking pitch and tar
+modifier	162	ARMOR_ALL_SIDES	0	0	0.0	5.0	MODULE_BASE_HP:0
+modifier	162	NONE	0	0	0.0	-4.0	SHIP_MAX_SPEED:0
+modifier	162	STRUCTURE	1	0	0.0	-5.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+book	1495	197	20000	0	book:gunnery	Powder Monkeys
+module	197	197	0	0	0	0	0	800	1	0	1	module:gunnery	Powder Monkeys	Young boys and powder - the guide
+modifier	197	DECK_ALL	1	1	0.0	-1.5	CANNON_RELOAD_TIME:0
+book	1086	532	20000	0	book:gunnery	Reloading
+module	532	532	0	0	0	0	0	800	1	0	1	module:gunnery	Reloading	Treatise on light carriages
+modifier	532	DECK_ALL	1	1	0.0	-1.75	CANNON_RELOAD_TIME:0
+modifier	532	DECK_ALL	1	1	0.0	-2.0	CANNON_CREW_REQUIRED:0
+book	1080	182	20000	0	book:survival	Repairing
+module	182	182	0	0	0	0	3	800	1	0	1	module:survival	Repairing	Treatise on carpentry instruments
+modifier	182	ARMOR_ALL_SIDES	1	1	0.0	-3.0	REPAIR_MODULE_TIME:0
+modifier	182	REPAIR_ARMOR	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:0
+modifier	182	SAIL	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	182	REPAIR_SAIL	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	182	RUDDER	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	182	REPAIR_GENERIC	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	182	WATER_PUMP	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	182	POWDER	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+book	1071	177	20000	0	book:survival	Rig Reinforcing
+module	177	177	0	0	0	0	3	800	1	0	1	module:survival	Rig Reinforcing	Manual on securing and reinforcing the masts
+modifier	177	NONE	0	0	0.0	-4.0	SHIP_MAX_SPEED:0
+modifier	177	NONE	0	0	0.0	10.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	177	MAST	1	0	0.0	5.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+book	1098	207	20000	0	book:speed_turn	Rigging
+module	207	207	0	0	0	0	4	800	1	0	1	module:speed_turn	Rigging	Manual on better blocks
+modifier	207	SAIL	1	1	0.0	-3.0	SAILING_CREW_REQUIRED:0
+modifier	207	NONE	0	0	0.0	2.5	SAIL_DECREASING_SPEED:0
+modifier	207	NONE	0	0	0.0	2.0	RHEA_TURN_SPEED:0
+book	1077	537	20000	0	book:survival	Sail Reinforcing
+module	537	537	0	0	0	0	3	800	1	0	1	module:survival	Sail Reinforcing	Secrets of heavy canvas
+modifier	537	SAIL	0	0	0.0	6.0	MODULE_BASE_HP:0
+modifier	537	SAIL	1	1	0.0	7.5	SAILING_CREW_REQUIRED:0
+book	1607	1603	20000	0	book:speed_turn	Sailing Combat Reports
+module	1603	1603	0	0	0	0	4	800	1	0	1	module:speed_turn	Sailing Combat Reports	Admiralty combat reports describing sailing under fire
+modifier	1603	NONE	0	0	0.0	1.149999976158142	SHIP_TURNING_SPEED:0
+book	1438	1429	20000	0	book:crew	Service Historique de la Marine
+module	1429	1429	0	0	0	0	1	800	1	0	1	module:crew	Service Historique de la Marine	A manuscrtipt on how to protect crew from gun fire
+modifier	1429	NONE	0	0	0.027499999850988388	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+book	1168	1150	20000	0	book:gunnery	The old Flag Officer
+module	1150	1150	0	0	0	0	0	800	1	0	1	module:gunnery	The old Flag Officer	A celebrated pamphlet that inspires introdution of constant training of gunners on board of Ship-of-War written by a famous Admiral
+modifier	1150	DECK_ALL	1	1	0.0	-4.0	CANNON_DISPERSION_PER100M:0
+modifier	1150	DECK_ALL	1	1	0.0	-2.5	CANNON_RELOAD_TIME:0
+book	1382	1379	20000	0	book:gunnery	Treatise on Making Saltpeter
+module	1379	1379	0	0	0	0	0	800	1	0	1	module:gunnery	Treatise on Making Saltpeter	Notes on making superior saltpeter from the earth of the caves
+modifier	1379	DECK_ALL	1	0	0.0	1.0	CANNON_BASIC_PENETRATION:0
+book	1107	222	20000	0	book:speed_turn	Trim - Speed
+module	222	222	0	0	0	0	4	800	1	0	1	module:speed_turn	Trim - Speed	Treatise on trimming the rig for speed
+modifier	222	SAIL	0	0	0.0	-10.0	MODULE_BASE_HP:0
+modifier	222	NONE	0	0	0.0	1.2000000476837158	SHIP_MAX_SPEED:0
+modifier	222	NONE	0	0	0.0	-3.0	SHIP_TURNING_SPEED:0
+book	1110	227	20000	0	book:speed_turn	Trim - Turning
+module	227	227	0	0	0	0	4	800	1	0	1	module:speed_turn	Trim - Turning	Treatise on trimming the rig for turning
+modifier	227	NONE	0	0	0.0	-2.0	SHIP_MAX_SPEED:0
+modifier	227	NONE	0	0	0.0	1.5	SHIP_TURNING_SPEED:0
+module	1770	153	1	23	0	0	1	4500	100	0	0	module:crew	Extra Rum	On Rum and its role in combat
+modifier	1770	NONE	0	1	0.0	-12.0	RUDDER_HALFTURN_TIME:0
+modifier	1770	DECK_ALL	1	1	0.0	-3.25	CANNON_RELOAD_TIME:0
+modifier	1770	DECK_ALL	1	0	0.0	10.0	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+module	107	183	1	14	0	0	0	4000	100	0	0	module:gunnery	Open Magazine	Treatise on improved powder storage
+modifier	107	DECK_ALL	1	1	0.0	-3.0	CANNON_RELOAD_TIME:0
+modifier	107	DECK_ALL	1	1	0.10000000149011612	0.0	FIRE_PROBABILITY:0
+module	109	523	1	3	0	0	3	3500	100	0	0	module:survival	Light Canvas	Secrets of light canvas
+modifier	109	SAIL	0	0	0.0	-5.0	MODULE_BASE_HP:0
+modifier	109	SAIL	1	1	0.0	-5.0	SAILING_CREW_REQUIRED:0
+modifier	109	NONE	0	0	0.0	5.0	SAIL_DECREASING_SPEED:0
+modifier	109	NONE	0	0	0.0	5.0	RHEA_TURN_SPEED:0
+module	124	541	1	14	0	0	3	4000	100	0	0	module:survival	Fireship	The secrets of fire and powder
+modifier	124	DECK_ALL	1	0	0.75	0.0	FIRE_PROBABILITY:0
+modifier	124	STRUCTURE	1	0	0.0	50.0	FIRE_INCREASE_RATE:0
+modifier	124	POWDER	1	0	0.0	30.0	POWDER_RADIUS:0
+modifier	124	DECK_ALL	1	1	0.0	50.0	CANNON_RELOAD_TIME:0
+modifier	124	CREW	0	0	0.0	-60.0	MODULE_BASE_HP:0
+modifier	124	NONE	0	0	0.0	-25.0	SHIP_TURNING_SPEED:0
+module	3102	1024	1	17	0	0	0	3000	100	0	0	module:gunnery	Notched Angles	On use of notched angles in gunnery
+modifier	3102	DECK_ALL	1	1	0.0	-5.0	CANNON_DISPERSION_VERTICAL_PER100M:0
+module	142	1126	1	20	0	0	3	4000	100	0	0	module:survival	Additional Brake Pumps	Extra hand pumps on board of Ship-of-War
+modifier	142	WATER_PUMP	0	0	0.0	30.0	MODULE_BASE_HP:0
+modifier	142	NONE	0	0	0.0	15.0	WATER_PUMP_BAILING:0
+modifier	142	STRUCTURE	1	0	0.0	-5.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+module	144	1129	1	20	0	0	3	4000	100	0	0	module:survival	Coles-Bentinck Pump	A new model of a pump designed by talanted engineers
+modifier	144	WATER_PUMP	0	0	0.0	70.0	MODULE_BASE_HP:0
+modifier	144	NONE	0	0	0.0	15.0	WATER_PUMP_BAILING:0
+modifier	144	STRUCTURE	1	0	0.0	-10.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+module	3103	1144	1	17	0	0	0	3000	100	0	0	module:gunnery	Congreve's Sight	'Condemned Congreve's Sights have they, Gentlemen? I regret to hear it: but may I be d-d if ever the Admiralty send me to sea without them!'
+modifier	3103	DECK_ALL	1	1	0.0	-5.5	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+module	1147	1147	1	18	0	0	0	3000	100	0	0	module:gunnery	Swing Bed and Elevating Screw	A significant change in the design of garrison carriages
+modifier	1147	DECK_ALL	1	0	0.0	2.5	CANNON_MIN_ANGLE:0,CANNON_MAX_ANGLE:0
+modifier	1147	NONE	0	0	0.0	5.0	FIREZONE_MAX_HORIZONTAL_ANGLE:0
+module	952	1153	1	15	0	0	4	3500	100	0	0	module:speed_turn	Lead Sheathing	An old method to protect the hull of Ship-of-war with its disadvantages caused by electolytic reaction
+modifier	952	ARMOR_ALL_SIDES	0	0	0.0	-5.0	MODULE_BASE_HP:0
+modifier	952	NONE	0	0	0.0	1.25	SHIP_MAX_SPEED:0
+module	493	1286	1	9	1	0	3	4000	100	0	0	module:gunnery	Bow figure - Thor	-
+modifier	493	NONE	1	0	0.0	5.0	HOLE_DECREASE_RATE:0,RAM_DECREASE_RATE:1
+modifier	493	STRUCTURE	1	1	0.0	-10.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+modifier	493	NONE	1	1	0.0	5.0	WATER_PUMP_BAILING:0
+module	1231	1373	1	16	0	0	0	4000	100	0	0	module:gunnery	Almeria Gunpowder	High quality powder
+modifier	1231	DECK_ALL	1	0	0.0	2.75	CANNON_BASIC_PENETRATION:0
+module	1233	1374	1	16	0	0	0	4000	100	0	0	module:gunnery	Almeria Superior Gunpowder	Superior quality powder
+modifier	1233	DECK_ALL	1	0	0.0	4.0	CANNON_BASIC_PENETRATION:0
+module	541	1376	1	8	0	0	0	3500	100	0	0	module:gunnery	British Gunnery Sergeant	Well trained artillery officers
+modifier	541	DECK_ALL	1	1	0.0	-8.0	CANNON_RELOAD_TIME:0
+modifier	541	DECK_ALL	1	1	0.0	-5.0	CANNON_DISPERSION_PER100M:0
+modifier	541	DECK_ALL	1	1	0.0	-8.0	CANNON_CREW_REQUIRED:0
+module	2999	1377	1	16	0	0	0	4000	100	0	0	module:gunnery	Guacata Gunpowder	High quality powder
+modifier	2999	DECK_ALL	1	0	0.0	3.5	CANNON_BASIC_PENETRATION:0
+module	3000	1378	1	16	0	0	0	4000	100	0	0	module:gunnery	Guacata Superior Gunpowder	Superior quality powder
+modifier	3000	DECK_ALL	1	0	0.0	5.0	CANNON_BASIC_PENETRATION:0
+module	185	1388	1	4	0	0	4	3000	100	0	0	module:speed_turn	Mast Rake Aft	On raking masts aft
+modifier	185	NONE	0	0	0.0	-2.0	SHIP_MAX_SPEED:0
+modifier	185	NONE	0	0	0.0	2.5	SHIP_TURNING_SPEED:0
+modifier	185	MAST	1	0	0.0	7.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+modifier	185	SAIL	1	0	0.0	3.0	MAST_THICKNESS:0
+module	401	1389	1	21	0	0	4	3500	100	0	0	module:speed_turn	Additional Ballast	Adding ballast improves the stiffness but impairs the speed
+modifier	401	NONE	0	0	0.0	-20.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	401	NONE	0	0	0.0	-15.0	SHIP_PHYSICS_DEC_COEF:0
+module	155	1390	1	12	0	0	4	4000	100	0	0	module:speed_turn	Bridgetown Frame Refit	Regional hull improvement
+modifier	155	ARMOR_ALL_SIDES	0	0	0.0	7.0	MODULE_BASE_HP:0
+modifier	155	NONE	0	0	0.0	-2.0	SHIP_MAX_SPEED:0
+module	163	1391	1	12	0	0	4	4000	100	0	0	module:speed_turn	Crooked Hull Refit	Regional hull improvement
+modifier	163	ARMOR_ALL_SIDES	0	0	0.0	-2.0	MODULE_BASE_HP:0
+modifier	163	NONE	0	0	0.0	1.75	SHIP_MAX_SPEED:0
+module	165	1392	1	12	0	0	4	4000	100	0	0	module:speed_turn	False Keel	A false keel improves the weatherliness but impairs the speed
+modifier	165	NONE	0	0	0.03500000014901161	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+modifier	165	NONE	0	0	0.0	-1.0	SHIP_MAX_SPEED:0
+modifier	165	NONE	0	0	-0.02500000037252903	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+module	187	1393	1	4	0	0	4	3000	100	0	0	module:speed_turn	Longleaf Pine Yards	Longleaf Pine is lighter than the common pines of the West Indies
+modifier	187	NONE	0	0	0.0	-10.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	187	NONE	0	0	0.02500000037252903	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+modifier	187	NONE	0	0	-0.014999999664723873	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+module	403	1394	1	21	0	0	4	3500	100	0	0	module:speed_turn	Trim by the Stern	On trimming by the stern
+modifier	403	NONE	0	0	0.0	3.0	SHIP_TURNING_SPEED:0
+modifier	403	NONE	0	0	0.0	-3.0	SHIP_TURNING_SPEED_RHEAS:0
+module	538	1395	1	21	0	0	4	3500	100	0	0	module:speed_turn	Winged-out Ballast	On winging out the ballast
+modifier	538	MAST	1	0	0.0	20.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+modifier	538	NONE	0	0	0.0	5.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	538	DECK_ALL	1	1	0.0	-5.0	CANNON_DISPERSION_VERTICAL_PER100M:0
+module	328	1413	1	5	0	0	4	4000	100	0	0	module:speed_turn	Bovenwinds Refit	Regional rig improvement
+modifier	328	NONE	0	0	0.0	5.0	SHIP_TURNING_SPEED_RHEAS:0
+modifier	328	NONE	0	0	0.0	1.7000000476837158	SHIP_MAX_SPEED:0
+modifier	328	SAIL	1	1	0.0	7.0	SAILING_CREW_REQUIRED:0
+module	329	1414	1	5	0	0	4	4000	100	0	0	module:speed_turn	British Rig Refit	This refit provides better ship turning
+modifier	329	NONE	0	0	0.0	4.0	SHIP_TURNING_SPEED:0
+modifier	329	NONE	0	0	0.0	5.0	SAIL_DECREASING_SPEED:0
+modifier	329	NONE	0	0	0.0	6.0	RHEA_TURN_SPEED:0
+modifier	329	SAIL	0	1	0.0	-5.0	SAILING_CREW_REQUIRED:0
+module	330	1415	1	5	0	0	4	4000	100	0	0	module:speed_turn	Elite British Rig Refit	This refit provides better ship turning
+modifier	330	NONE	0	0	0.0	4.5	SHIP_TURNING_SPEED:0
+modifier	330	NONE	0	0	0.0	10.0	SAIL_DECREASING_SPEED:0
+modifier	330	NONE	0	0	0.0	10.0	RHEA_TURN_SPEED:0
+modifier	330	SAIL	0	1	0.0	-8.0	SAILING_CREW_REQUIRED:0
+module	344	1416	1	5	0	0	4	4000	100	0	0	module:speed_turn	Elite French Rig Refit	This refit provides better rig protection
+modifier	344	MAST	1	0	0.0	15.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+modifier	344	SAIL	1	0	0.0	8.0	MAST_THICKNESS:0
+module	345	1417	1	5	0	0	4	4000	100	0	0	module:speed_turn	Elite Pirate Rig Refit	This refit provides better speed on close hauled course
+modifier	345	NONE	0	0	-0.20000000298023224	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+modifier	345	NONE	0	0	0.20000000298023224	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+modifier	345	NONE	0	0	0.05000000074505806	0.0	MAST_PHYSICS_SPANKER_SAIL_FORCE_BONUS:0
+module	347	1418	1	5	0	0	4	4000	100	0	0	module:speed_turn	Elite Spanish Rig Refit	This refit provides better ship speed
+modifier	347	NONE	0	0	0.20000000298023224	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+modifier	347	NONE	0	0	-0.20000000298023224	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+modifier	347	NONE	0	0	-0.05000000074505806	0.0	MAST_PHYSICS_SPANKER_SAIL_FORCE_BONUS:0
+module	348	1419	1	5	0	0	4	4000	100	0	0	module:speed_turn	French Rig Refit	This refit provides better rig protection
+modifier	348	MAST	1	0	0.0	10.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+modifier	348	SAIL	1	0	0.0	6.0	MAST_THICKNESS:0
+module	489	1420	1	5	0	0	4	4000	100	0	0	module:speed_turn	Pirate Rig Refit	This refit provides better speed on close hauled course
+modifier	489	NONE	0	0	-0.10000000149011612	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+modifier	489	NONE	0	0	0.10000000149011612	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+modifier	489	NONE	0	0	0.02500000037252903	0.0	MAST_PHYSICS_SPANKER_SAIL_FORCE_BONUS:0
+module	494	1421	1	5	0	0	4	4000	100	0	0	module:speed_turn	Spanish Rig Refit	This refit provides better ship speed
+modifier	494	NONE	0	0	0.10000000149011612	0.0	MAST_PHYSICS_MAIN_SAIL_FORCE_BONUS:0
+modifier	494	NONE	0	0	-0.10000000149011612	0.0	MAST_PHYSICS_JIB_SAIL_FORCE_BONUS:0
+modifier	494	NONE	0	0	-0.02500000037252903	0.0	MAST_PHYSICS_SPANKER_SAIL_FORCE_BONUS:0
+module	961	1431	1	10	0	0	3	4000	100	0	0	module:survival	Cartagena Caulking Refit	Regional hull improvement
+modifier	961	ARMOR_ALL_SIDES	1	0	0.0	9.0	ARMOR_THICKNESS:0
+modifier	961	STRUCTURE	1	0	0.0	-10.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+modifier	961	SAIL	1	0	0.0	5.0	MAST_THICKNESS:0
+module	962	1433	1	10	0	0	3	4000	100	0	0	module:survival	Floating Battery	Reinforcing the gundecks improves the gunfire resistance but impairs speed and heeling
+modifier	962	ARMOR_ALL_SIDES	0	0	0.0	25.0	MODULE_BASE_HP:0
+modifier	962	NONE	0	0	0.0	-25.0	SHIP_MAX_SPEED:0
+modifier	962	NONE	0	0	0.0	-20.0	SHIP_TURNING_SPEED:0
+modifier	962	NONE	0	0	0.0	-35.0	SHIP_PHYSICS_ACC_COEF:0
+modifier	962	NONE	0	0	0.0	-15.0	SHIP_PHYSICS_DEC_COEF:0
+modifier	962	DECK_ALL	1	1	0.0	-15.0	CANNON_RELOAD_TIME:0
+modifier	962	NONE	0	1	0.0	-20.0	SHIP_TURNING_SPEED_RHEAS:0
+module	1775	1436	1	7	1	0	3	3000	100	0	0	module:survival	Northern Master Carpenters	Master carpenters from Northern Europe
+modifier	1775	ARMOR_ALL_SIDES	1	1	0.0	-5.0	REPAIR_MODULE_TIME:0
+modifier	1775	REPAIR_ARMOR	1	0	0.029999999329447746	0.0	REPAIR_PERCENT:0
+modifier	1775	SAIL	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1775	REPAIR_SAIL	1	0	0.029999999329447746	0.0	REPAIR_PERCENT:1
+modifier	1775	RUDDER	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1775	REPAIR_GENERIC	1	0	0.029999999329447746	0.0	REPAIR_PERCENT:1
+modifier	1775	WATER_PUMP	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1775	POWDER	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	1775	NONE	1	1	0.0	10.0	HOLE_DECREASE_RATE:0,RAM_DECREASE_RATE:1
+modifier	1775	NONE	1	1	-0.004999999888241291	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+module	497	1437	1	1	0	0	3	4000	100	0	0	module:survival	Pino Ocote Masts	Ocote Pine is stronger than the common pines of the West Indies
+modifier	497	NONE	0	0	0.0	10.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	497	MAST	1	0	0.0	6.0	MAST_BOTTOM_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_TOP_SECTION_HP:1
+modifier	497	SAIL	1	0	0.0	5.0	MAST_THICKNESS:0
+module	1126	1573	1	8	0	0	0	3500	100	0	0	module:gunnery	French Gunners	Well trained gunners
+modifier	1126	DECK_ALL	1	0	0.0	3.0	CANNON_BASIC_PENETRATION:0
+modifier	1126	DECK_ALL	1	0	0.0	5.0	CANNON_MIN_ANGLE:0,CANNON_MAX_ANGLE:0
+module	1153	1574	1	8	0	0	0	3500	100	0	0	module:gunnery	French Gunnery Sergeant	Well trained artillery officers
+modifier	1153	DECK_ALL	1	0	0.0	5.5	CANNON_BASIC_PENETRATION:0
+modifier	1153	DECK_ALL	1	0	0.0	8.0	CANNON_MIN_ANGLE:0,CANNON_MAX_ANGLE:0
+module	1732	1579	1	3	0	0	4	3500	100	0	0	module:speed_turn	Cotton Sails	Sailcloth refit
+modifier	1732	SAIL	0	0	0.0	-5.0	MODULE_BASE_HP:0
+modifier	1732	NONE	0	0	0.0	1.7000000476837158	SHIP_MAX_SPEED:0
+modifier	1732	NONE	0	0	0.0	10.0	SAIL_DECREASING_SPEED:0
+modifier	1732	NONE	0	0	0.0	8.0	RHEA_TURN_SPEED:0
+module	1765	1595	1	2	1	0	3	3500	100	0	0	module:survival	Navy Mast Bands	Stronger metal bands for masts
+modifier	1765	MAST	1	0	0.0	12.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+modifier	1765	SAIL	1	0	0.0	10.0	MAST_THICKNESS:0
+module	3129	1596	1	2	0	0	3	3500	100	0	0	module:survival	Navy Mast Treatment	Special treatment of logs increasing their strength
+modifier	3129	SAIL	1	0	0.0	7.0	MAST_THICKNESS:0
+module	964	1597	1	10	1	0	3	4000	100	0	0	module:survival	Navy Orlop Refit	Refit of the orlop deck allowing easier access of carpenters
+modifier	964	ARMOR_ALL_SIDES	1	1	0.0	-5.0	REPAIR_MODULE_TIME:0
+modifier	964	SAIL	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	964	RUDDER	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	964	WATER_PUMP	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	964	POWDER	1	1	0.0	-5.0	REPAIR_MODULE_TIME:1
+modifier	964	NONE	1	0	0.0	10.0	HOLE_DECREASE_RATE:0,RAM_DECREASE_RATE:1
+modifier	964	NONE	1	1	-0.004999999888241291	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+modifier	964	NONE	1	0	2.0	0.0	CREW_TRANSFER_SPEED:0
+module	955	1598	1	11	0	0	3	3500	100	0	0	module:survival	Navy Structure Refit	Refit of the hull and riders
+modifier	955	ARMOR_ALL_SIDES	1	0	0.0	7.0	ARMOR_THICKNESS:0
+modifier	955	MAST	1	0	0.0	5.0	MAST_TOP_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_BOTTOM_SECTION_HP:1
+modifier	955	STRUCTURE	1	0	0.0	-5.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+module	542	1602	1	12	0	0	4	4000	100	0	0	module:speed_turn	Navy Hull Refit	Refit of the underwater planking increasing the average speed
+modifier	542	NONE	0	0	0.0	3.3499999046325684	SHIP_MAX_SPEED:0
+module	1653	1653	1	22	0	0	1	3500	100	0	0	module:crew	Light Ship Hammocks	Smaller narrower hammocks arrangement allow you to carry more crew
+modifier	1653	CREW	0	0	0.0	5.0	MODULE_BASE_HP:0
+module	1755	1654	1	19	0	0	3	3000	100	0	0	module:survival	Basic Carpentry Tools	Basic carpenters equipement
+modifier	1755	REPAIR_ARMOR	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:0
+modifier	1755	REPAIR_SAIL	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	1755	REPAIR_GENERIC	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	1755	NONE	1	0	0.003000000026077032	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+module	956	1655	1	11	0	0	3	3500	100	0	0	module:survival	Basic Hull Refit	Basic hull protection
+modifier	956	ARMOR_ALL_SIDES	0	0	0.0	3.0	MODULE_BASE_HP:0
+module	3031	1656	1	3	0	0	3	3500	100	0	0	module:survival	Basic Strong Sail	Basic sail protection
+modifier	3031	SAIL	0	0	0.0	10.0	MODULE_BASE_HP:0
+module	1657	1657	1	18	0	0	0	3000	100	0	0	module:gunnery	Basic Tackles Refit	Basic gun tackles
+modifier	1657	DECK_ALL	1	1	0.0	-3.0	CANNON_RELOAD_TIME:0
+module	3002	1658	1	16	0	0	0	4000	100	0	0	module:gunnery	Basic Weighted Gunpowder	Basic gunpowder
+modifier	3002	DECK_ALL	1	1	0.0	2.25	CANNON_BASIC_PENETRATION:0
+module	1395	1659	1	21	0	0	4	3500	100	0	0	module:speed_turn	Basic Ballast Relay	Basic ship ballast
+modifier	1395	NONE	0	0	0.0	-5.0	SHIP_MAX_ROLL_ANGLE:0
+module	1151	1660	1	13	0	0	4	3000	100	0	0	module:speed_turn	Basic Light Rudder	Lighten helm
+modifier	1151	NONE	0	0	0.0	-7.5	RUDDER_HALFTURN_TIME:0
+module	545	1667	1	1	0	0	3	4000	100	0	0	module:survival	Kiritimati Masts	Hmm... Something interesting
+modifier	545	NONE	0	0	0.0	-5.0	SHIP_MAX_SPEED:0
+modifier	545	MAST	1	0	0.0	17.0	MAST_BOTTOM_SECTION_HP:0,MAST_MIDDLE_SECTION_HP:1,MAST_TOP_SECTION_HP:1
+modifier	545	SAIL	1	0	0.0	11.0	MAST_THICKNESS:0
+module	958	1670	1	11	0	0	3	3500	100	0	0	module:survival	Strong Bow and Stern	Regional bow and stern improvement
+modifier	958	NONE	0	0	0.05000000074505806	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+modifier	958	STRUCTURE	1	0	0.0	-1.5	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+modifier	958	ARMOR_FRONT	0	0	0.0	50.0	ARMOR_THICKNESS:0
+modifier	958	ARMOR_BACK	0	0	0.0	100.0	ARMOR_THICKNESS:0
+module	547	1723	1	30	0	0	4	4000	100	0	0	module:speed_turn	Naval Clock	-
+modifier	547	NONE	0	0	0.0	3.5999999046325684	SHIP_MAX_SPEED:0
+modifier	547	NONE	0	0	4.0	0.0	CREW_TRANSFER_SPEED:0
+module	1735	1735	1	4	0	0	4	3000	100	0	0	module:speed_turn	Light Blocks & Ropes	Manual on better blocks
+modifier	1735	SAIL	1	1	0.0	-6.0	SAILING_CREW_REQUIRED:0
+modifier	1735	NONE	0	0	0.0	6.0	SAIL_DECREASING_SPEED:0
+modifier	1735	NONE	0	0	0.0	4.0	RHEA_TURN_SPEED:0
+module	960	1738	1	11	0	0	3	3500	100	0	0	module:survival	Compass Wood Knees	Tradional wood for knees
+modifier	960	NONE	0	0	-0.10000000149011612	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+modifier	960	ARMOR_ALL_SIDES	0	0	0.0	7.5	MODULE_BASE_HP:0
+module	953	1746	1	26	0	0	2	4000	100	0	0	module:boarding	Basic Ladders	On usage of ladders and related crew drills
+modifier	953	NONE	0	0	0.029999999329447746	0.0	LADDERS_MELEE_PENALTY_REDUCE:0
+modifier	953	NONE	0	0	1.0	0.0	CREW_TRANSFER_SPEED:0
+module	1802	1755	1	19	0	0	3	3000	100	0	0	module:survival	Steel Toolbox	Treatise on carpentry instruments
+modifier	1802	ARMOR_ALL_SIDES	1	1	0.0	-2.5	REPAIR_MODULE_TIME:0
+modifier	1802	REPAIR_ARMOR	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:0
+modifier	1802	SAIL	1	1	0.0	-2.5	REPAIR_MODULE_TIME:1
+modifier	1802	REPAIR_SAIL	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:1
+modifier	1802	RUDDER	1	1	0.0	-2.5	REPAIR_MODULE_TIME:1
+modifier	1802	REPAIR_GENERIC	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:1
+modifier	1802	WATER_PUMP	1	1	0.0	-2.5	REPAIR_MODULE_TIME:1
+modifier	1802	POWDER	1	1	0.0	-2.5	REPAIR_MODULE_TIME:1
+modifier	1802	NONE	0	1	-0.004999999888241291	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+module	1758	1758	1	18	0	0	0	3000	100	0	0	module:gunnery	Light Carriages	Treatise on light carriages
+modifier	1758	NONE	0	0	0.0	1.0	SHIP_MAX_SPEED:0
+modifier	1758	DECK_ALL	1	1	0.0	-4.0	CANNON_CREW_REQUIRED:0
+modifier	1758	DECK_ALL	1	1	0.0	-3.0	CANNON_RELOAD_TIME:0
+module	3105	1761	1	17	0	0	0	3000	100	0	0	module:gunnery	Pellew's Sights	Pellew's guide on aiming
+modifier	3105	DECK_ALL	1	1	0.0	-7.0	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+module	1659	1762	1	21	0	0	4	3500	100	0	0	module:speed_turn	Optimized Ballast	How to stow ballast
+modifier	1659	NONE	0	0	0.0	-10.0	SHIP_MAX_ROLL_ANGLE:0
+modifier	1659	NONE	0	0	0.0	0.5	SHIP_MAX_SPEED:0
+module	1771	1770	1	23	0	0	2	4500	100	0	0	module:boarding	Brandy Ration	Treatise on Brandy
+modifier	1771	NONE	0	0	4.0	0.0	CREW_TRANSFER_SPEED:0
+modifier	1771	NONE	0	0	5.0	0.0	GROG_MORALE_BONUS:0
+modifier	1771	NONE	0	0	-0.02500000037252903	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+module	3049	1771	1	23	0	0	2	4500	100	0	0	module:boarding	Wine Ration	Treatise on Wine
+modifier	3049	NONE	0	0	0.0	2.5	SHIP_TURNING_SPEED:0
+modifier	3049	NONE	0	0	5.0	0.0	GROG_MORALE_BONUS:0
+modifier	3049	NONE	0	0	3.0	0.0	CREW_TRANSFER_SPEED:0
+modifier	3049	NONE	0	0	0.0	2.0	SAIL_DECREASING_SPEED:0
+module	1734	1794	1	22	0	0	1	3500	100	0	0	module:crew	Double hammocks	Treatise on improved hammock
+modifier	1734	CREW	0	0	0.0	10.0	MODULE_BASE_HP:0
+modifier	1734	NONE	0	0	-20.0	0.0	HANDBOOK_MORALE_BONUS:0
+module	965	1795	1	29	0	0	1	4000	100	0	0	module:crew	Basic Surgeon's Chest	On Rum and its role in combat
+modifier	965	NONE	0	0	0.029999999329447746	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+modifier	965	NONE	0	0	4.0	0.0	GROG_MORALE_BONUS:0
+module	1128	1796	1	29	0	0	1	4000	100	0	0	module:crew	Doctor Blood's Chest	On Rum and its role in combat
+modifier	1128	NONE	0	0	0.09000000357627869	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+modifier	1128	NONE	0	0	7.0	0.0	GROG_MORALE_BONUS:0
+module	1131	1797	1	29	0	0	1	4000	100	0	0	module:crew	Navy Surgeon's Chest	On Rum and its role in combat
+modifier	1131	NONE	0	0	0.05999999865889549	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+modifier	1131	NONE	0	0	5.0	0.0	GROG_MORALE_BONUS:0
+module	1777	1798	1	7	1	0	3	3000	100	0	0	module:survival	Apprentice Carpenters	Trained carpenters from Northern Europe
+modifier	1777	ARMOR_ALL_SIDES	1	1	0.0	-1.0	REPAIR_MODULE_TIME:0
+modifier	1777	REPAIR_ARMOR	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:0
+modifier	1777	SAIL	1	1	0.0	-1.0	REPAIR_MODULE_TIME:1
+modifier	1777	REPAIR_SAIL	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	1777	RUDDER	1	1	0.0	-1.0	REPAIR_MODULE_TIME:1
+modifier	1777	REPAIR_GENERIC	1	0	0.009999999776482582	0.0	REPAIR_PERCENT:1
+modifier	1777	WATER_PUMP	1	1	0.0	-1.0	REPAIR_MODULE_TIME:1
+modifier	1777	POWDER	1	1	0.0	-1.0	REPAIR_MODULE_TIME:1
+module	1780	1799	1	7	1	0	3	3000	100	0	0	module:survival	Journeyman Carpenters	Trained carpenters from Northern Europe
+modifier	1780	ARMOR_ALL_SIDES	1	1	0.0	-2.0	REPAIR_MODULE_TIME:0
+modifier	1780	REPAIR_ARMOR	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:0
+modifier	1780	SAIL	1	1	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1780	REPAIR_SAIL	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:1
+modifier	1780	RUDDER	1	1	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1780	REPAIR_GENERIC	1	0	0.014999999664723873	0.0	REPAIR_PERCENT:1
+modifier	1780	WATER_PUMP	1	1	0.0	-2.0	REPAIR_MODULE_TIME:1
+modifier	1780	POWDER	1	1	0.0	-2.0	REPAIR_MODULE_TIME:1
+module	3130	1800	1	2	0	0	3	3500	100	0	0	module:survival	Improved Mast Tops	Pellew's guide on aiming
+modifier	3130	NONE	0	0	0.10000000149011612	0.0	MUSKETS_ACCURACY_BONUS:0
+modifier	3130	NONE	0	0	3.0	0.0	CREW_TRANSFER_SPEED:0
+modifier	3130	DECK_ALL	1	1	0.0	-5.5	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+module	3056	1802	1	19	0	0	3	3000	100	0	0	module:survival	Sea Service Toolbox	Treatise on carpentry instruments
+modifier	3056	ARMOR_ALL_SIDES	1	1	0.0	-3.0	REPAIR_MODULE_TIME:0
+modifier	3056	REPAIR_ARMOR	1	0	0.019999999552965164	0.0	REPAIR_PERCENT:0
+modifier	3056	SAIL	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	3056	REPAIR_SAIL	1	0	0.019999999552965164	0.0	REPAIR_PERCENT:1
+modifier	3056	RUDDER	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	3056	REPAIR_GENERIC	1	0	0.019999999552965164	0.0	REPAIR_PERCENT:1
+modifier	3056	WATER_PUMP	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	3056	POWDER	1	1	0.0	-3.0	REPAIR_MODULE_TIME:1
+modifier	3056	NONE	1	1	-0.007000000216066837	0.0	SHIP_REPAIR_SAIL_CREW_REQUIREMENT:0,SHIP_REPAIR_ARMOR_CREW_REQUIREMENT:0
+module	1133	1809	1	30	0	0	4	4000	100	0	0	module:speed_turn	Basic Quadrant	-
+modifier	1133	NONE	0	0	0.0	2.0	SHIP_MAX_SPEED:0
+module	1134	1810	1	30	0	0	4	4000	100	0	0	module:speed_turn	Improved Sextant	-
+modifier	1134	NONE	0	0	0.0	3.200000047683716	SHIP_MAX_SPEED:0
+module	1811	1811	1	15	0	0	4	3500	100	0	0	module:speed_turn	Wood Sheathing	Hull refit providing the copper plating for your veffel allowing to increase the sustained speed during long journeys
+modifier	1811	ARMOR_ALL_SIDES	0	0	0.0	2.0	MODULE_BASE_HP:0
+module	3050	1990	1	23	0	0	1	4500	100	0	0	module:crew	Navy Grog	-
+modifier	3050	NONE	0	1	0.0	-12.0	RUDDER_HALFTURN_TIME:0
+modifier	3050	DECK_ALL	1	1	0.0	-5.25	CANNON_RELOAD_TIME:0
+modifier	3050	DECK_ALL	1	0	0.0	15.0	CANNON_DISPERSION_PER100M:0,CANNON_DISPERSION_VERTICAL_PER100M:0
+module	1137	1992	1	10	0	0	3	4000	100	0	0	module:survival	Navy Planking	-
+modifier	1137	ARMOR_ALL_SIDES	1	0	10.0	0.0	ARMOR_THICKNESS:0
+modifier	1137	STRUCTURE	1	0	0.0	-5.0	SHIP_STRUCTURE_LEAKS_PER_SECOND:0
+modifier	1137	NONE	1	0	0.05000000074505806	0.0	CREW_DAMAGE_RECEIVED_DECREASE_PERCENT:0
+module	3003	1993	1	16	0	0	0	4000	100	0	0	module:gunnery	Navy Gunpowder	-
+modifier	3003	DECK_ALL	1	0	0.0	3.25	CANNON_BASIC_PENETRATION:0
+module	3032	1996	1	3	0	0	4	3500	100	0	0	module:speed_turn	Navy Sails	-
+modifier	3032	NONE	0	0	0.0	3.5	SHIP_TURNING_SPEED:0
+modifier	3032	NONE	0	0	0.0	8.0	SAIL_DECREASING_SPEED:0
+modifier	3032	NONE	0	0	0.0	8.0	RHEA_TURN_SPEED:0
+loot	1397	1	0.001429	tiers
+loot	1397	2	0.001429	tiers
+loot	1397	3	0.001429	tiers
+loot	1397	4	0.001429	tiers
+loot	1397	5	0.001429	tiers
+loot	1398	1	0.001429	tiers
+loot	1398	2	0.001429	tiers
+loot	1398	3	0.001429	tiers
+loot	1398	4	0.001429	tiers
+loot	1398	5	0.001429	tiers
+loot	1093	1	0.018000	tiers
+loot	1093	2	0.018000	tiers
+loot	1093	3	0.018000	tiers
+loot	1093	4	0.018000	tiers
+loot	1093	5	0.018000	tiers
+loot	1093	6	0.018000	tiers
+loot	1093	7	0.018000	tiers
+loot	1050	1	0.018000	tiers
+loot	1050	2	0.018000	tiers
+loot	1050	3	0.018000	tiers
+loot	1050	4	0.018000	tiers
+loot	1050	5	0.018000	tiers
+loot	1050	6	0.018000	tiers
+loot	1050	7	0.018000	tiers
+loot	1439	1	0.001429	tiers
+loot	1439	2	0.001429	tiers
+loot	1439	3	0.001429	tiers
+loot	1439	4	0.001429	tiers
+loot	1439	5	0.001429	tiers
+loot	1068	1	0.003200	tiers
+loot	1068	2	0.003200	tiers
+loot	1068	3	0.003200	tiers
+loot	1068	4	0.003200	tiers
+loot	1068	5	0.003200	tiers
+loot	1080	1	0.003200	tiers
+loot	1080	2	0.003200	tiers
+loot	1080	3	0.003200	tiers
+loot	1080	4	0.003200	tiers
+loot	1080	5	0.003200	tiers
+loot	1080	6	0.003200	tiers
+loot	1080	7	0.003200	tiers
+loot	1071	1	0.003200	tiers
+loot	1071	2	0.003200	tiers
+loot	1071	3	0.003200	tiers
+loot	1071	4	0.003200	tiers
+loot	1071	5	0.003200	tiers
+loot	1071	6	0.003200	tiers
+loot	1071	7	0.003200	tiers
+loot	1077	1	0.003200	tiers
+loot	1077	2	0.003200	tiers
+loot	1077	3	0.003200	tiers
+loot	1077	4	0.003200	tiers
+loot	1077	5	0.003200	tiers
+loot	1077	6	0.003200	tiers
+loot	1077	7	0.003200	tiers
+loot	1438	1	0.001429	tiers
+loot	1438	2	0.001429	tiers
+loot	1438	3	0.001429	tiers
+loot	1438	4	0.001429	tiers
+loot	1438	5	0.001429	tiers
+loot	1168	1	0.001429	tiers
+loot	1168	2	0.001429	tiers
+loot	1168	3	0.001429	tiers
+loot	1168	4	0.001429	tiers
+loot	1168	5	0.001429	tiers
+loot	1382	1	0.001429	tiers
+loot	1382	2	0.001429	tiers
+loot	1382	3	0.001429	tiers
+loot	1382	4	0.001429	tiers
+loot	1382	5	0.001429	tiers
+loot	1107	1	0.003200	tiers
+loot	1107	2	0.003200	tiers
+loot	1107	3	0.003200	tiers
+loot	1107	4	0.003200	tiers
+loot	1107	5	0.003200	tiers
+loot	1107	6	0.003200	tiers
+loot	1107	7	0.003200	tiers
+loot	1110	1	0.003200	tiers
+loot	1110	2	0.003200	tiers
+loot	1110	3	0.003200	tiers
+loot	1110	4	0.003200	tiers
+loot	1110	5	0.003200	tiers
+loot	1110	6	0.003200	tiers
+loot	1110	7	0.003200	tiers
+loot	1770	1	0.018000	tiers
+loot	1770	2	0.018000	tiers
+loot	1770	3	0.018000	tiers
+loot	1770	4	0.018000	tiers
+loot	1770	5	0.018000	tiers
+loot	1770	6	0.018000	tiers
+loot	1770	7	0.018000	tiers
+loot	107	1	0.001429	fallback
+loot	107	2	0.001429	fallback
+loot	107	3	0.001429	fallback
+loot	107	4	0.001429	fallback
+loot	107	5	0.001429	fallback
+loot	107	6	0.003200	fallback
+loot	107	7	0.003200	fallback
+loot	124	1	0.003200	tiers
+loot	124	2	0.003200	tiers
+loot	124	3	0.003200	tiers
+loot	124	4	0.003200	tiers
+loot	124	5	0.003200	tiers
+loot	124	6	0.003200	tiers
+loot	124	7	0.003200	tiers
+loot	142	5	0.041111	tiers
+loot	142	6	0.024667	tiers
+loot	142	7	0.024667	tiers
+loot	144	5	0.041111	tiers
+loot	144	6	0.024667	tiers
+loot	144	7	0.024667	tiers
+loot	3103	5	0.041111	tiers
+loot	3103	6	0.024667	tiers
+loot	3103	7	0.024667	tiers
+loot	1147	5	0.041111	tiers
+loot	1147	6	0.024667	tiers
+loot	1147	7	0.024667	tiers
+loot	952	1	0.001429	fallback
+loot	952	2	0.001429	fallback
+loot	952	3	0.001429	fallback
+loot	952	4	0.001429	fallback
+loot	952	5	0.001429	fallback
+loot	952	6	0.003200	fallback
+loot	952	7	0.003200	fallback
+loot	1231	1	0.001429	fallback
+loot	1231	2	0.001429	fallback
+loot	1231	3	0.001429	fallback
+loot	1231	4	0.001429	fallback
+loot	1231	5	0.001429	fallback
+loot	1231	6	0.003200	fallback
+loot	1231	7	0.003200	fallback
+loot	1233	1	0.001429	fallback
+loot	1233	2	0.001429	fallback
+loot	1233	3	0.001429	fallback
+loot	1233	4	0.001429	fallback
+loot	1233	5	0.001429	fallback
+loot	1233	6	0.003200	fallback
+loot	1233	7	0.003200	fallback
+loot	541	1	0.001429	fallback
+loot	541	2	0.001429	fallback
+loot	541	3	0.001429	fallback
+loot	541	4	0.001429	fallback
+loot	541	5	0.001429	fallback
+loot	541	6	0.003200	fallback
+loot	541	7	0.003200	fallback
+loot	2999	1	0.003200	tiers
+loot	2999	2	0.003200	tiers
+loot	2999	3	0.003200	tiers
+loot	2999	4	0.003200	tiers
+loot	2999	5	0.003200	tiers
+loot	3000	1	0.001429	fallback
+loot	3000	2	0.001429	fallback
+loot	3000	3	0.001429	fallback
+loot	3000	4	0.001429	fallback
+loot	3000	5	0.001429	fallback
+loot	3000	6	0.003200	fallback
+loot	3000	7	0.003200	fallback
+loot	185	1	0.018000	tiers
+loot	185	2	0.018000	tiers
+loot	185	3	0.018000	tiers
+loot	185	4	0.018000	tiers
+loot	185	5	0.018000	tiers
+loot	185	6	0.018000	tiers
+loot	185	7	0.018000	tiers
+loot	401	1	0.018000	tiers
+loot	401	2	0.018000	tiers
+loot	401	3	0.018000	tiers
+loot	401	4	0.018000	tiers
+loot	401	5	0.018000	tiers
+loot	401	6	0.018000	tiers
+loot	401	7	0.018000	tiers
+loot	155	1	0.003200	tiers
+loot	155	2	0.003200	tiers
+loot	155	3	0.003200	tiers
+loot	155	4	0.003200	tiers
+loot	155	5	0.003200	tiers
+loot	163	1	0.003200	tiers
+loot	163	2	0.003200	tiers
+loot	163	3	0.003200	tiers
+loot	163	4	0.003200	tiers
+loot	163	5	0.003200	tiers
+loot	165	1	0.018000	tiers
+loot	165	2	0.018000	tiers
+loot	165	3	0.018000	tiers
+loot	165	4	0.018000	tiers
+loot	165	5	0.018000	tiers
+loot	165	6	0.018000	tiers
+loot	165	7	0.018000	tiers
+loot	187	1	0.001429	fallback
+loot	187	2	0.001429	fallback
+loot	187	3	0.001429	fallback
+loot	187	4	0.001429	fallback
+loot	187	5	0.001429	fallback
+loot	187	6	0.003200	fallback
+loot	187	7	0.003200	fallback
+loot	403	1	0.018000	tiers
+loot	403	2	0.018000	tiers
+loot	403	3	0.018000	tiers
+loot	403	4	0.018000	tiers
+loot	403	5	0.018000	tiers
+loot	403	6	0.018000	tiers
+loot	403	7	0.018000	tiers
+loot	538	1	0.018000	tiers
+loot	538	2	0.018000	tiers
+loot	538	3	0.018000	tiers
+loot	538	4	0.018000	tiers
+loot	538	5	0.018000	tiers
+loot	538	6	0.018000	tiers
+loot	538	7	0.018000	tiers
+loot	328	1	0.003200	tiers
+loot	328	2	0.003200	tiers
+loot	328	3	0.003200	tiers
+loot	328	4	0.003200	tiers
+loot	328	5	0.003200	tiers
+loot	329	1	0.003200	tiers
+loot	329	2	0.003200	tiers
+loot	329	3	0.003200	tiers
+loot	329	4	0.003200	tiers
+loot	329	5	0.003200	tiers
+loot	330	1	0.001429	fallback
+loot	330	2	0.001429	fallback
+loot	330	3	0.001429	fallback
+loot	330	4	0.001429	fallback
+loot	330	5	0.001429	fallback
+loot	330	6	0.003200	fallback
+loot	330	7	0.003200	fallback
+loot	344	1	0.001429	fallback
+loot	344	2	0.001429	fallback
+loot	344	3	0.001429	fallback
+loot	344	4	0.001429	fallback
+loot	344	5	0.001429	fallback
+loot	344	6	0.003200	fallback
+loot	344	7	0.003200	fallback
+loot	345	1	0.001429	fallback
+loot	345	2	0.001429	fallback
+loot	345	3	0.001429	fallback
+loot	345	4	0.001429	fallback
+loot	345	5	0.001429	fallback
+loot	345	6	0.003200	fallback
+loot	345	7	0.003200	fallback
+loot	347	1	0.001429	fallback
+loot	347	2	0.001429	fallback
+loot	347	3	0.001429	fallback
+loot	347	4	0.001429	fallback
+loot	347	5	0.001429	fallback
+loot	347	6	0.003200	fallback
+loot	347	7	0.003200	fallback
+loot	348	1	0.003200	tiers
+loot	348	2	0.003200	tiers
+loot	348	3	0.003200	tiers
+loot	348	4	0.003200	tiers
+loot	348	5	0.003200	tiers
+loot	489	1	0.003200	tiers
+loot	489	2	0.003200	tiers
+loot	489	3	0.003200	tiers
+loot	489	4	0.003200	tiers
+loot	489	5	0.003200	tiers
+loot	494	1	0.003200	tiers
+loot	494	2	0.003200	tiers
+loot	494	3	0.003200	tiers
+loot	494	4	0.003200	tiers
+loot	494	5	0.003200	tiers
+loot	961	1	0.003200	tiers
+loot	961	2	0.003200	tiers
+loot	961	3	0.003200	tiers
+loot	961	4	0.003200	tiers
+loot	961	5	0.003200	tiers
+loot	962	1	0.018000	tiers
+loot	962	2	0.018000	tiers
+loot	962	3	0.018000	tiers
+loot	962	4	0.018000	tiers
+loot	962	5	0.018000	tiers
+loot	1775	6	0.003200	fallback
+loot	1775	7	0.003200	fallback
+loot	497	1	0.018000	tiers
+loot	497	2	0.018000	tiers
+loot	497	3	0.018000	tiers
+loot	497	4	0.018000	tiers
+loot	497	5	0.018000	tiers
+loot	497	6	0.018000	tiers
+loot	497	7	0.018000	tiers
+loot	1126	1	0.003200	tiers
+loot	1126	2	0.003200	tiers
+loot	1126	3	0.003200	tiers
+loot	1126	4	0.003200	tiers
+loot	1126	5	0.003200	tiers
+loot	1153	1	0.001429	fallback
+loot	1153	2	0.001429	fallback
+loot	1153	3	0.001429	fallback
+loot	1153	4	0.001429	fallback
+loot	1153	5	0.001429	fallback
+loot	1153	6	0.003200	fallback
+loot	1153	7	0.003200	fallback
+loot	1732	1	0.001429	fallback
+loot	1732	2	0.001429	fallback
+loot	1732	3	0.001429	fallback
+loot	1732	4	0.001429	fallback
+loot	1732	5	0.001429	fallback
+loot	1732	6	0.003200	fallback
+loot	1732	7	0.003200	fallback
+loot	3129	1	0.001429	fallback
+loot	3129	2	0.001429	fallback
+loot	3129	3	0.001429	fallback
+loot	3129	4	0.001429	fallback
+loot	3129	5	0.001429	fallback
+loot	3129	6	0.003200	fallback
+loot	3129	7	0.003200	fallback
+loot	1653	6	0.024667	tiers
+loot	1653	7	0.024667	tiers
+loot	1755	6	0.024667	tiers
+loot	1755	7	0.024667	tiers
+loot	956	6	0.024667	tiers
+loot	956	7	0.024667	tiers
+loot	3031	6	0.024667	tiers
+loot	3031	7	0.024667	tiers
+loot	1657	6	0.024667	tiers
+loot	1657	7	0.024667	tiers
+loot	3002	6	0.024667	tiers
+loot	3002	7	0.024667	tiers
+loot	1395	6	0.024667	tiers
+loot	1395	7	0.024667	tiers
+loot	1151	6	0.024667	tiers
+loot	1151	7	0.024667	tiers
+loot	545	1	0.001429	fallback
+loot	545	2	0.001429	fallback
+loot	545	3	0.001429	fallback
+loot	545	4	0.001429	fallback
+loot	545	5	0.001429	fallback
+loot	545	6	0.003200	fallback
+loot	545	7	0.003200	fallback
+loot	1735	1	0.001429	fallback
+loot	1735	2	0.001429	fallback
+loot	1735	3	0.001429	fallback
+loot	1735	4	0.001429	fallback
+loot	1735	5	0.001429	fallback
+loot	1735	6	0.003200	fallback
+loot	1735	7	0.003200	fallback
+loot	960	1	0.001429	fallback
+loot	960	2	0.001429	fallback
+loot	960	3	0.001429	fallback
+loot	960	4	0.001429	fallback
+loot	960	5	0.001429	fallback
+loot	960	6	0.003200	fallback
+loot	960	7	0.003200	fallback
+loot	953	1	0.001429	fallback
+loot	953	2	0.001429	fallback
+loot	953	3	0.001429	fallback
+loot	953	4	0.001429	fallback
+loot	953	5	0.001429	fallback
+loot	953	6	0.003200	fallback
+loot	953	7	0.003200	fallback
+loot	1802	1	0.001429	fallback
+loot	1802	2	0.001429	fallback
+loot	1802	3	0.001429	fallback
+loot	1802	4	0.001429	fallback
+loot	1802	5	0.001429	fallback
+loot	1802	6	0.003200	fallback
+loot	1802	7	0.003200	fallback
+loot	1758	1	0.001429	fallback
+loot	1758	2	0.001429	fallback
+loot	1758	3	0.001429	fallback
+loot	1758	4	0.001429	fallback
+loot	1758	5	0.001429	fallback
+loot	1758	6	0.003200	fallback
+loot	1758	7	0.003200	fallback
+loot	3105	1	0.001429	fallback
+loot	3105	2	0.001429	fallback
+loot	3105	3	0.001429	fallback
+loot	3105	4	0.001429	fallback
+loot	3105	5	0.001429	fallback
+loot	3105	6	0.003200	fallback
+loot	3105	7	0.003200	fallback
+loot	1659	1	0.001429	fallback
+loot	1659	2	0.001429	fallback
+loot	1659	3	0.001429	fallback
+loot	1659	4	0.001429	fallback
+loot	1659	5	0.001429	fallback
+loot	1659	6	0.003200	fallback
+loot	1659	7	0.003200	fallback
+loot	1771	1	0.001429	fallback
+loot	1771	2	0.001429	fallback
+loot	1771	3	0.001429	fallback
+loot	1771	4	0.001429	fallback
+loot	1771	5	0.001429	fallback
+loot	1771	6	0.003200	fallback
+loot	1771	7	0.003200	fallback
+loot	3049	1	0.001429	fallback
+loot	3049	2	0.001429	fallback
+loot	3049	3	0.001429	fallback
+loot	3049	4	0.001429	fallback
+loot	3049	5	0.001429	fallback
+loot	3049	6	0.003200	fallback
+loot	3049	7	0.003200	fallback
+loot	1734	1	0.001429	fallback
+loot	1734	2	0.001429	fallback
+loot	1734	3	0.001429	fallback
+loot	1734	4	0.001429	fallback
+loot	1734	5	0.001429	fallback
+loot	1734	6	0.003200	fallback
+loot	1734	7	0.003200	fallback
+loot	965	1	0.001429	fallback
+loot	965	2	0.001429	fallback
+loot	965	3	0.001429	fallback
+loot	965	4	0.001429	fallback
+loot	965	5	0.001429	fallback
+loot	965	6	0.003200	fallback
+loot	965	7	0.003200	fallback
+loot	1128	1	0.001429	fallback
+loot	1128	2	0.001429	fallback
+loot	1128	3	0.001429	fallback
+loot	1128	4	0.001429	fallback
+loot	1128	5	0.001429	fallback
+loot	1128	6	0.003200	fallback
+loot	1128	7	0.003200	fallback
+loot	1131	1	0.001429	fallback
+loot	1131	2	0.001429	fallback
+loot	1131	3	0.001429	fallback
+loot	1131	4	0.001429	fallback
+loot	1131	5	0.001429	fallback
+loot	1131	6	0.003200	fallback
+loot	1131	7	0.003200	fallback
+loot	1777	6	0.003200	fallback
+loot	1777	7	0.003200	fallback
+loot	1780	6	0.003200	fallback
+loot	1780	7	0.003200	fallback
+loot	3130	1	0.001429	fallback
+loot	3130	2	0.001429	fallback
+loot	3130	3	0.001429	fallback
+loot	3130	4	0.001429	fallback
+loot	3130	5	0.001429	fallback
+loot	3130	6	0.003200	fallback
+loot	3130	7	0.003200	fallback
+loot	3056	1	0.001429	fallback
+loot	3056	2	0.001429	fallback
+loot	3056	3	0.001429	fallback
+loot	3056	4	0.001429	fallback
+loot	3056	5	0.001429	fallback
+loot	3056	6	0.003200	fallback
+loot	3056	7	0.003200	fallback
+loot	1133	1	0.001429	fallback
+loot	1133	2	0.001429	fallback
+loot	1133	3	0.001429	fallback
+loot	1133	4	0.001429	fallback
+loot	1133	5	0.001429	fallback
+loot	1133	6	0.003200	fallback
+loot	1133	7	0.003200	fallback
+loot	1134	1	0.001429	fallback
+loot	1134	2	0.001429	fallback
+loot	1134	3	0.001429	fallback
+loot	1134	4	0.001429	fallback
+loot	1134	5	0.001429	fallback
+loot	1134	6	0.003200	fallback
+loot	1134	7	0.003200	fallback
+loot	1811	1	0.001429	fallback
+loot	1811	2	0.001429	fallback
+loot	1811	3	0.001429	fallback
+loot	1811	4	0.001429	fallback
+loot	1811	5	0.001429	fallback
+loot	1811	6	0.003200	fallback
+loot	1811	7	0.003200	fallback
+admiralty	992	1101	13	989	1000	Ballast Tuning
+admiralty	994	1604	16	988	150	Boatswain Combat Reports
+admiralty	1000	1605	16	988	150	Carpenter Combat Reports
+admiralty	1001	1059	13	989	1000	Carpenters
+admiralty	1002	1053	13	989	1000	Crew Shifts
+admiralty	1003	1606	16	988	150	Gunnery Combat Reports
+admiralty	1004	1104	13	989	1000	Helm Training
+admiralty	1005	1087	13	989	1000	Mortar Handbook
+admiralty	1006	1652	16	988	250	Navy Loodsman Reports
+admiralty	1007	1495	13	989	1000	Powder Monkeys
+admiralty	1008	1086	13	989	1000	Reloading
+admiralty	1012	1098	13	989	1000	Rigging
+admiralty	1013	1607	16	988	150	Sailing Combat Reports
+admiralty	1014	109	12	989	200	Light Canvas
+admiralty	1015	3102	12	989	200	Notched Angles
+admiralty	1016	493	12	989	300	Bow figure - Thor
+admiralty	1017	1765	16	988	60	Navy Mast Bands
+admiralty	1018	964	16	988	10	Navy Orlop Refit
+admiralty	1119	955	16	988	15	Navy Structure Refit
+admiralty	1120	542	16	988	10	Navy Hull Refit
+admiralty	1121	958	16	988	10	Strong Bow and Stern
+admiralty	1171	547	16	988	100	Naval Clock
+admiralty	1172	3050	16	988	10	Navy Grog
+admiralty	1173	1137	16	988	15	Navy Planking
+admiralty	1174	3003	16	988	25	Navy Gunpowder
+admiralty	1175	3032	16	988	30	Navy Sails
+admiralty	1242	2391	9	989	20000	Conquest Flag

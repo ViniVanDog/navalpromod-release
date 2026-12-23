@@ -1,0 +1,3621 @@
+{
+  "about": "The official Promod set: for each battle set its ships, and for each ship what the official rules offer in its module and book slots and as officer perks (numbers: lists in pools), and its guns (default, upper-deck carronades, carronades only; a gun per deck, decks: where each stands in the port's gun panel). clashes: items that cannot be fitted together. Made by promod-server loadout-pool --write; do not edit.",
+  "clashes": {
+    "1137": [
+      961,
+      964,
+      3168,
+      3174,
+      3181,
+      3212
+    ],
+    "1147": [
+      3101
+    ],
+    "1770": [
+      1771,
+      3213
+    ],
+    "1771": [
+      1770,
+      3213
+    ],
+    "1775": [
+      3081,
+      3094
+    ],
+    "203": [
+      205
+    ],
+    "205": [
+      203
+    ],
+    "3081": [
+      1775,
+      3094
+    ],
+    "3094": [
+      1775,
+      3081
+    ],
+    "3101": [
+      1147
+    ],
+    "3114": [
+      958,
+      3161
+    ],
+    "3121": [
+      3201
+    ],
+    "3161": [
+      958,
+      3114
+    ],
+    "3168": [
+      961,
+      964,
+      1137,
+      3174,
+      3181,
+      3212
+    ],
+    "3174": [
+      961,
+      964,
+      1137,
+      3168,
+      3181,
+      3212
+    ],
+    "3181": [
+      961,
+      964,
+      1137,
+      3168,
+      3174,
+      3212
+    ],
+    "3187": [
+      3194
+    ],
+    "3194": [
+      3187
+    ],
+    "3201": [
+      3121
+    ],
+    "3212": [
+      961,
+      964,
+      1137,
+      3168,
+      3174,
+      3181
+    ],
+    "3213": [
+      1770,
+      1771
+    ],
+    "328": [
+      330,
+      345,
+      347
+    ],
+    "330": [
+      328,
+      345,
+      347
+    ],
+    "345": [
+      328,
+      330,
+      347
+    ],
+    "347": [
+      328,
+      330,
+      345
+    ],
+    "493": [
+      556
+    ],
+    "556": [
+      493
+    ],
+    "958": [
+      3114,
+      3161
+    ],
+    "961": [
+      964,
+      1137,
+      3168,
+      3174,
+      3181,
+      3212
+    ],
+    "964": [
+      961,
+      1137,
+      3168,
+      3174,
+      3181,
+      3212
+    ]
+  },
+  "order": [
+    "line",
+    "frigates",
+    "coastal"
+  ],
+  "pools": [
+    [
+      144,
+      328,
+      330,
+      345,
+      347,
+      401,
+      493,
+      541,
+      545,
+      556,
+      958,
+      961,
+      964,
+      1137,
+      1147,
+      1734,
+      1770,
+      1771,
+      1775,
+      3024,
+      3061,
+      3081,
+      3094,
+      3101,
+      3107,
+      3114,
+      3121,
+      3128,
+      3135,
+      3154,
+      3161,
+      3167,
+      3168,
+      3174,
+      3181,
+      3187,
+      3194,
+      3201,
+      3212,
+      3213
+    ],
+    [
+      148,
+      162,
+      173,
+      203,
+      205,
+      213,
+      520,
+      537,
+      543,
+      1152,
+      1371,
+      1384,
+      1385,
+      1387,
+      1429,
+      1430,
+      1593,
+      1601,
+      1681
+    ],
+    [
+      598,
+      616,
+      644,
+      646,
+      648,
+      651,
+      658,
+      2852,
+      2906,
+      2911,
+      2916,
+      2921,
+      2926,
+      2931,
+      2936,
+      2941
+    ],
+    [
+      144,
+      328,
+      330,
+      345,
+      347,
+      401,
+      493,
+      541,
+      545,
+      556,
+      958,
+      961,
+      964,
+      1137,
+      1734,
+      1770,
+      1771,
+      1775,
+      3024,
+      3061,
+      3081,
+      3094,
+      3107,
+      3114,
+      3121,
+      3128,
+      3135,
+      3154,
+      3161,
+      3167,
+      3168,
+      3174,
+      3181,
+      3187,
+      3194,
+      3201,
+      3212,
+      3213
+    ]
+  ],
+  "schemaVersion": 2,
+  "sets": {
+    "coastal": {
+      "label": "Coastal",
+      "perkLevel": 4,
+      "ships": [
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              54,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Diana (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "DianaImported",
+          "rate": 5,
+          "templateId": 2352
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              66,
+              73
+            ],
+            [
+              53,
+              66,
+              73
+            ],
+            [
+              53,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Trincomalee",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Trincomalee",
+          "rate": 5,
+          "templateId": 293
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              53,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Endymion",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Endymion",
+          "rate": 5,
+          "templateId": 768
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              67,
+              73,
+              73
+            ],
+            [
+              54,
+              67,
+              73,
+              73
+            ],
+            [
+              54,
+              54,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Indefatigable",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Indefatiable",
+          "rate": 5,
+          "templateId": 787
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              54,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Diana",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Diana",
+          "rate": 5,
+          "templateId": 1665
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              65,
+              72,
+              72
+            ],
+            [
+              52,
+              65,
+              72,
+              72
+            ],
+            [
+              52,
+              53,
+              52,
+              52
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Santa Cecilia",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Hermione",
+          "rate": 5,
+          "templateId": 592
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              65,
+              72,
+              72
+            ],
+            [
+              52,
+              65,
+              72,
+              72
+            ],
+            [
+              52,
+              53,
+              52,
+              52
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "L'Hermione (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Lhermione",
+          "rate": 5,
+          "templateId": 986
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              66
+            ],
+            [
+              53,
+              66
+            ],
+            [
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Essex",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Essex",
+          "rate": 5,
+          "templateId": 272
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              66,
+              72
+            ],
+            [
+              52,
+              66,
+              72
+            ],
+            [
+              52,
+              53,
+              51
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Pirate Frigate",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "PirateFrigate",
+          "rate": 5,
+          "templateId": 281
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              66,
+              72
+            ],
+            [
+              52,
+              66,
+              72
+            ],
+            [
+              52,
+              53,
+              52
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Frigate",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Frigate",
+          "rate": 5,
+          "templateId": 273
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              65,
+              72
+            ],
+            [
+              52,
+              65,
+              72
+            ],
+            [
+              52,
+              53,
+              52
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "La Belle-Poule",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "BellePoule",
+          "rate": 5,
+          "templateId": 264
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              1583,
+              72,
+              73,
+              72,
+              72
+            ],
+            [
+              1583,
+              72,
+              73,
+              72,
+              72
+            ],
+            [
+              1583,
+              52,
+              53,
+              51,
+              72
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Pandora (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Pandora",
+          "rate": 5,
+          "templateId": 1020
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              73,
+              72,
+              72
+            ],
+            [
+              52,
+              73,
+              72,
+              72
+            ],
+            [
+              52,
+              53,
+              51,
+              51
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Surprise",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Surprise",
+          "rate": 5,
+          "templateId": 288
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              73,
+              66,
+              72,
+              72
+            ],
+            [
+              51,
+              73,
+              66,
+              72,
+              72
+            ],
+            [
+              51,
+              53,
+              53,
+              51,
+              51
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Hercules (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Hercules",
+          "rate": 5,
+          "templateId": 1675
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              73,
+              72
+            ],
+            [
+              52,
+              73,
+              72
+            ],
+            [
+              52,
+              53,
+              51
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "La Renommée",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Renommee",
+          "rate": 6,
+          "templateId": 285
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              70
+            ],
+            [
+              53,
+              70
+            ],
+            [
+              53,
+              50
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Cerberus",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Cerberus",
+          "rate": 6,
+          "templateId": 269
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              72,
+              70
+            ],
+            [
+              51,
+              72,
+              70
+            ],
+            [
+              51,
+              52,
+              50
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Rattlesnake Heavy",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "RattlesnakeHeavy",
+          "rate": 6,
+          "templateId": 284
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              72,
+              70,
+              70
+            ],
+            [
+              50,
+              72,
+              70,
+              70
+            ],
+            [
+              50,
+              53,
+              50,
+              50
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Snow",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Snow",
+          "rate": 6,
+          "templateId": 287
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72
+            ],
+            [
+              53
+            ],
+            [
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Mercury",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Mercury",
+          "rate": 6,
+          "templateId": 276
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              73
+            ],
+            [
+              53,
+              73
+            ],
+            [
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Niagara",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Niagara",
+          "rate": 6,
+          "templateId": 278
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              72,
+              72,
+              72
+            ],
+            [
+              52,
+              72,
+              72,
+              72
+            ],
+            [
+              52,
+              52,
+              51,
+              51
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Prince de Neufchâtel",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "PrincedeNeufchatel",
+          "rate": 6,
+          "templateId": 1125
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              72
+            ],
+            [
+              52,
+              72
+            ],
+            [
+              52,
+              51
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Navy Brig",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "NavyBrig",
+          "rate": 6,
+          "templateId": 277
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0,
+            4
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              70
+            ],
+            [
+              52,
+              70
+            ],
+            [
+              52,
+              50
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Rattlesnake",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Rattlesnake",
+          "rate": 6,
+          "templateId": 283
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63,
+              63
+            ],
+            [
+              51,
+              63
+            ],
+            [
+              51,
+              51
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Brig",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Brig",
+          "rate": 7,
+          "templateId": 266
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63
+            ],
+            [
+              52
+            ],
+            [
+              52
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Cutter",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Cutter",
+          "rate": 7,
+          "templateId": 271
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63
+            ],
+            [
+              51
+            ],
+            [
+              51
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Pickle",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Pickle",
+          "rate": 7,
+          "templateId": 280
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63
+            ],
+            [
+              52
+            ],
+            [
+              52
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Privateer",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Privateer",
+          "rate": 7,
+          "templateId": 282
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63
+            ],
+            [
+              51
+            ],
+            [
+              51
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Yacht (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Yacht",
+          "rate": 7,
+          "templateId": 295
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            0
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63
+            ],
+            [
+              51
+            ],
+            [
+              51
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Lynx",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Lynx",
+          "rate": 7,
+          "templateId": 274
+        }
+      ]
+    },
+    "frigates": {
+      "label": "Frigates",
+      "perkLevel": 4,
+      "ships": [
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              65,
+              67,
+              693,
+              73,
+              73
+            ],
+            [
+              53,
+              65,
+              67,
+              693,
+              73,
+              73
+            ],
+            [
+              53,
+              54,
+              67,
+              693,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Implacable",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Implacable",
+          "rate": 3,
+          "templateId": 2235
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              67,
+              693,
+              73,
+              73
+            ],
+            [
+              54,
+              67,
+              693,
+              73,
+              73
+            ],
+            [
+              54,
+              67,
+              693,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Redoutable (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Temeraire",
+          "rate": 3,
+          "templateId": 2229
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              73,
+              67,
+              693,
+              73,
+              73
+            ],
+            [
+              54,
+              73,
+              67,
+              693,
+              73,
+              73
+            ],
+            [
+              54,
+              54,
+              67,
+              693,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Montanes (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Montanes",
+          "rate": 3,
+          "templateId": 3223
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              68,
+              693,
+              73,
+              73
+            ],
+            [
+              54,
+              68,
+              693,
+              73,
+              73
+            ],
+            [
+              54,
+              68,
+              693,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Admiraal de Ruyter",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "De_Ruyter",
+          "rate": 3,
+          "templateId": 2318
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              67,
+              68,
+              73,
+              73
+            ],
+            [
+              54,
+              67,
+              68,
+              73,
+              73
+            ],
+            [
+              54,
+              67,
+              68,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Bellona",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Bellona",
+          "rate": 3,
+          "templateId": 265
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              66,
+              68,
+              73,
+              73
+            ],
+            [
+              54,
+              66,
+              68,
+              73,
+              73
+            ],
+            [
+              54,
+              66,
+              68,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Bellona 74",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Bellona74",
+          "rate": 3,
+          "templateId": 359
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              67,
+              68,
+              73,
+              73
+            ],
+            [
+              53,
+              67,
+              68,
+              73,
+              73
+            ],
+            [
+              53,
+              67,
+              68,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Wasa",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Wasa",
+          "rate": 3,
+          "templateId": 1021
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              73,
+              66,
+              67,
+              65,
+              73
+            ],
+            [
+              52,
+              73,
+              66,
+              67,
+              65,
+              73
+            ],
+            [
+              52,
+              53,
+              53,
+              54,
+              50,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Wapen von Hamburg",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Hamburg",
+          "rate": 4,
+          "templateId": 970
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              66,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              66,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              54,
+              67,
+              54,
+              54
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Agamemnon",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Agamemnon",
+          "rate": 4,
+          "templateId": 694
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              66,
+              68,
+              70,
+              73
+            ],
+            [
+              53,
+              66,
+              68,
+              70,
+              73
+            ],
+            [
+              53,
+              53,
+              68,
+              50,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Ingermanland",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Ingermanland",
+          "rate": 4,
+          "templateId": 395
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              66,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              66,
+              67,
+              73,
+              73
+            ],
+            [
+              53,
+              53,
+              67,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Rättvisan (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Wasa_Prototype",
+          "rate": 4,
+          "templateId": 1938
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              67,
+              66,
+              66
+            ],
+            [
+              54,
+              67,
+              66,
+              66
+            ],
+            [
+              54,
+              54,
+              54,
+              54
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "USS United States",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Constitution",
+          "rate": 4,
+          "templateId": 270
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              67,
+              66,
+              66
+            ],
+            [
+              54,
+              67,
+              66,
+              66
+            ],
+            [
+              54,
+              54,
+              54,
+              54
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Constitution",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Constitution2",
+          "rate": 4,
+          "templateId": 1674
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              67,
+              68,
+              65,
+              65
+            ],
+            [
+              53,
+              67,
+              68,
+              65,
+              65
+            ],
+            [
+              53,
+              54,
+              54,
+              54,
+              54
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Leopard (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Leopard",
+          "rate": 4,
+          "templateId": 2078
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              59,
+              64,
+              64
+            ],
+            [
+              53,
+              59,
+              64,
+              64
+            ],
+            [
+              53,
+              54,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Diana (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "DianaImported",
+          "rate": 5,
+          "templateId": 2352
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              58,
+              64
+            ],
+            [
+              53,
+              58,
+              64
+            ],
+            [
+              53,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Trincomalee",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Trincomalee",
+          "rate": 5,
+          "templateId": 293
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              59,
+              64,
+              64
+            ],
+            [
+              53,
+              59,
+              64,
+              64
+            ],
+            [
+              53,
+              53,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Endymion",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Endymion",
+          "rate": 5,
+          "templateId": 768
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              57,
+              59,
+              64,
+              64
+            ],
+            [
+              54,
+              59,
+              64,
+              64
+            ],
+            [
+              54,
+              54,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Indefatigable",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Indefatiable",
+          "rate": 5,
+          "templateId": 787
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              59,
+              64,
+              64
+            ],
+            [
+              53,
+              59,
+              64,
+              64
+            ],
+            [
+              53,
+              54,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Diana",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Diana",
+          "rate": 5,
+          "templateId": 1665
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              57,
+              63,
+              63
+            ],
+            [
+              52,
+              57,
+              63,
+              63
+            ],
+            [
+              52,
+              53,
+              52,
+              52
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Santa Cecilia",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Hermione",
+          "rate": 5,
+          "templateId": 592
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              57,
+              63,
+              63
+            ],
+            [
+              52,
+              57,
+              63,
+              63
+            ],
+            [
+              52,
+              53,
+              52,
+              52
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "L'Hermione (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Lhermione",
+          "rate": 5,
+          "templateId": 986
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              57,
+              58
+            ],
+            [
+              53,
+              58
+            ],
+            [
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Essex",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Essex",
+          "rate": 5,
+          "templateId": 272
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              57,
+              58,
+              63
+            ],
+            [
+              52,
+              58,
+              63
+            ],
+            [
+              52,
+              53,
+              51
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Pirate Frigate",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "PirateFrigate",
+          "rate": 5,
+          "templateId": 281
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            4
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              58,
+              63
+            ],
+            [
+              52,
+              58,
+              63
+            ],
+            [
+              52,
+              53,
+              52
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Frigate",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Frigate",
+          "rate": 5,
+          "templateId": 273
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            1,
+            0,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              63,
+              57,
+              63
+            ],
+            [
+              52,
+              57,
+              63
+            ],
+            [
+              52,
+              53,
+              52
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "La Belle-Poule",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "BellePoule",
+          "rate": 5,
+          "templateId": 264
+        }
+      ]
+    },
+    "line": {
+      "label": "Line",
+      "perkLevel": 4,
+      "ships": [
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              65,
+              68,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              68,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              68,
+              69,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Duke of Kent",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "DukeofKent",
+          "rate": 1,
+          "templateId": 2898
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              67,
+              69,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Santísima Trinidad",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Santisima",
+          "rate": 1,
+          "templateId": 286
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              67,
+              69,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "L'Océan",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Ocean",
+          "rate": 1,
+          "templateId": 650
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              73,
+              65,
+              68,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              68,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              68,
+              69,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Santa Ana (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Santa_Ana",
+          "rate": 1,
+          "templateId": 2892
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              55,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              55,
+              65,
+              67,
+              69,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Victory 1765 (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Victory1765",
+          "rate": 1,
+          "templateId": 2350
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              67,
+              69,
+              65,
+              73
+            ],
+            [
+              54,
+              54,
+              67,
+              69,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Christian",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Christian",
+          "rate": 2,
+          "templateId": 1664
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              65,
+              68,
+              693,
+              65,
+              73
+            ],
+            [
+              54,
+              65,
+              68,
+              693,
+              65,
+              73
+            ],
+            [
+              54,
+              54,
+              68,
+              693,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "San Pedro (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Christian2",
+          "rate": 2,
+          "templateId": 2487
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              65,
+              67,
+              69,
+              73
+            ],
+            [
+              54,
+              67,
+              69,
+              73
+            ],
+            [
+              54,
+              67,
+              69,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "Le Bucentaure",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Bucentaure",
+          "rate": 2,
+          "templateId": 268
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            5
+          ],
+          "gunFamily": "Médio",
+          "guns": [
+            [
+              72,
+              65,
+              67,
+              69,
+              73
+            ],
+            [
+              51,
+              65,
+              67,
+              69,
+              73
+            ],
+            [
+              51,
+              54,
+              67,
+              69,
+              55
+            ]
+          ],
+          "modules": [
+            0,
+            0,
+            0
+          ],
+          "name": "St. Pavel",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Pavel",
+          "rate": 2,
+          "templateId": 279
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              57,
+              57,
+              59,
+              692,
+              64,
+              64
+            ],
+            [
+              53,
+              57,
+              59,
+              692,
+              64,
+              64
+            ],
+            [
+              53,
+              54,
+              59,
+              692,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Implacable",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Implacable",
+          "rate": 3,
+          "templateId": 2235
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              59,
+              692,
+              64,
+              64
+            ],
+            [
+              54,
+              59,
+              692,
+              64,
+              64
+            ],
+            [
+              54,
+              59,
+              692,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Redoutable (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Temeraire",
+          "rate": 3,
+          "templateId": 2229
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            3,
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              64,
+              59,
+              692,
+              64,
+              64
+            ],
+            [
+              54,
+              64,
+              59,
+              692,
+              64,
+              64
+            ],
+            [
+              54,
+              54,
+              59,
+              692,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Montanes (i)",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Montanes",
+          "rate": 3,
+          "templateId": 3223
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              60,
+              692,
+              64,
+              64
+            ],
+            [
+              54,
+              60,
+              692,
+              64,
+              64
+            ],
+            [
+              54,
+              60,
+              692,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Admiraal de Ruyter",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "De_Ruyter",
+          "rate": 3,
+          "templateId": 2318
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              59,
+              60,
+              64,
+              64
+            ],
+            [
+              54,
+              59,
+              60,
+              64,
+              64
+            ],
+            [
+              54,
+              59,
+              60,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Bellona",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Bellona",
+          "rate": 3,
+          "templateId": 265
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              58,
+              60,
+              64,
+              64
+            ],
+            [
+              54,
+              58,
+              60,
+              64,
+              64
+            ],
+            [
+              54,
+              58,
+              60,
+              55,
+              55
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Bellona 74",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Bellona74",
+          "rate": 3,
+          "templateId": 359
+        },
+        {
+          "books": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "decks": [
+            2,
+            1,
+            0,
+            4,
+            5
+          ],
+          "gunFamily": "Longo",
+          "guns": [
+            [
+              64,
+              59,
+              60,
+              64,
+              64
+            ],
+            [
+              53,
+              59,
+              60,
+              64,
+              64
+            ],
+            [
+              53,
+              59,
+              60,
+              53,
+              53
+            ]
+          ],
+          "modules": [
+            3,
+            3,
+            3
+          ],
+          "name": "Wasa",
+          "perkSlots": 5,
+          "perks": 2,
+          "preset": "Wasa",
+          "rate": 3,
+          "templateId": 1021
+        }
+      ]
+    }
+  },
+  "woodDefault": "broadside",
+  "woods": {
+    "bow": [
+      2356,
+      2371
+    ],
+    "broadside": [
+      2359,
+      2371
+    ],
+    "crew": [
+      2365,
+      2376
+    ],
+    "fast": [
+      2366,
+      2378
+    ],
+    "leaks": [
+      2364,
+      2377
+    ],
+    "repair": [
+      2365,
+      2371
+    ],
+    "stern": [
+      2359,
+      2377
+    ],
+    "structure": [
+      2356,
+      2377
+    ],
+    "thick": [
+      2365,
+      2377
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+Promod for Naval Action
+Copyright (C) 2026 the Promod contributors. Licensed under the GNU Affero
+General Public License, version 3 (see LICENSE).
+
+This project is not affiliated with or endorsed by any company. Naval Action is
+a trademark of its owner. Playing needs your own copy of Naval Action bought
+on Steam. This repository holds no game files, no game code and no game art;
+the client installer exports the interface art it shows from the player's
+install, on the player's machine.
+
+Paths below are as in a server archive; in the repository they are under src/.
+
+Game-derived numbers in this repository:
+  server/data/nostalgia_sailing.tsv   sailing values of the game's retired
+                                      ("NOSTALGIA") build, so hosts need not
+                                      keep that build
+  server/data/nostalgia_items.tsv     books and upgrades of that build,
+                                      restored on unused ids
+  server/data/*.json                  rule sets that name game items and hulls
+
+Promod's own pictures:
+  client/loader/art/                  the lobby's paintings, and the designs of
+                                      Portugal's flags; the cloth and rope under
+                                      those come from the player's own game
+
+Thanks to Albino, Esquilo, Muerte, Hancelo, Samuel, Dadrock, Kayo and Roesler
+for helping with testing.
+
+Third-party code:
+  RakNet 4.081 (BSD licence, with its patent grant) and zlib 1.3.1 (zlib
+  licence), in server/third_party/ (provenance in its README).
+  cpp-httplib 0.70.0 and nlohmann/json 3.12.0 (MIT), and SQLite 3.55.0
+  (public domain), in server/third_party/, built into promod-server.
+  Mono.Cecil 0.11.5 (MIT), used by client/patcher inside the client
+  installer, fetched at build time; not part of this repository.
+  OpenSSL 3.5 (Apache License 2.0), linked into the Linux promod-server of the
+  releases (built by tools/docker/build.Dockerfile); not part of this repository.
+  UnityPy and TypeTreeGeneratorAPI (MIT), used only by server/tools/prepare.py.
+  AssetsTools.NET, AssetsTools.NET.MonoCecil, AssetsTools.NET.Texture and
+  AssetRipper.TextureDecoder (MIT), used by client/uiexport, with Unity's class
+  database classdata.tpk from UABEA (MIT), fetched at build time by
+  client/build.sh; not part of this repository.
+  Steamworks SDK: the host supplies libsteam_api.so for the optional Steam
+  check (server/steam_bridge); it is not part of this repository.
+
+Arena terrain: derived from GEBCO (GEBCO Compilation Group, GEBCO 2024 Grid)
+and Copernicus DEM GLO-30 (© DLR e.V. 2010-2014 and © Airbus Defence and Space
+GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA).

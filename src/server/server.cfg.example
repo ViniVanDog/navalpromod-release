@@ -1,0 +1,109 @@
+; Promod server settings. Copy to server.cfg and edit.
+; Relative paths are relative to this file's folder.
+; How Promod plays (team size, ready-up, clock, sailing, battle values) is the
+; ruleset's: see rulesets/ and docs/hosts/Hosting a server.md.
+; Run: ./promod-server -c server.cfg
+
+[server]
+name = My Promod server
+; TCP for the lobby (HTTP) and UDP for the battle use the same port number.
+; Open both in your firewall/router.
+port = 27960
+bind = 0.0.0.0
+; The IPv4 players send battle traffic to. Leave empty to use the address
+; they joined with; set it when that is a DNS name or the server is behind NAT.
+public_ip =
+; Empty: anyone may join. The password travels in the clear (like Quake/CoD4).
+password =
+max_players = 16
+; Players one IP address may bring (0: no limit). Beyond it, more share an
+; address only when all of them are Steam verified (verify_steam on).
+; Loopback (local tests) is exempt, so behind a tunnel or reverse proxy that
+; connects from 127.0.0.1 this limit, the join pacing and IP bans see every
+; player as one address (see the hosting guide).
+players_per_ip = 1
+; Open connections one IP address (or IPv6 /64) may hold; one more is closed
+; unanswered. 0: no limit. Apart from this the lobby closes connections that
+; don't send a whole request within 10 s and keeps at most 128 open.
+connections_per_ip = 16
+; With a ready-up ruleset (match): once both teams are full and at least half
+; of the captains are ready, the draft starts this many seconds later even if
+; some are not (0: wait for everyone).
+ready_up_timeout = 120
+; on: players must run Steam and own the game; bans by Steam ID are reliable.
+; Needs the Steam bridge (steam_bridge/build.sh) and libsteam_api.so.
+verify_steam = off
+; With verify_steam: refuse a Steam ticket made on another internet
+; connection than the join that brings it. Joins from IPv6, LAN or
+; loopback addresses (a local proxy) are not compared. off only if honest
+; players are refused (their Steam and the game use different connections).
+steam_ticket_ip = on
+; The same lobby over TLS on another TCP port (forward it like port), so
+; players' joins, keys and chat are encrypted.
+; Clients learn the port from /promod/info and keep using it once a join
+; over it works; they pin the certificate's key on first use, so a
+; self-signed certificate is enough. With no tls_cert and tls_key in [paths]
+; the server makes one in its state folder and logs its key pin at start.
+; Keep the key: with a new one, every player who joined before is refused
+; until they unfavourite this server. Linux builds only (they have OpenSSL). 0: off.
+tls_port = 0
+; The ruleset: public (1v1 and up, rounds start on their own) or match
+; (5v5, everyone presses Ready), or one of your own in [paths] rulesets.
+ruleset = public
+motd =
+; A short tag shown in the server list, e.g. BR, EU, NA.
+region =
+; Offer arenas whose tier is still 'preview' (every arena of the current
+; release's pack is; off would leave none).
+allow_preview = on
+; Only these map ids, comma separated (e.g. santos@coastal); empty = every map.
+maps =
+; Players who don't sail in the round may watch it live (on), or only
+; captains whose ship sank, their own team only (off). A visitor sees every
+; ship and could tell a team where its enemies are.
+visitors_watch = off
+; Joins only from this computer and private networks (LAN), none from a
+; public address. The game's own LAN server turns it on.
+network_only = off
+; Host commands (kick, ban) listen on 127.0.0.1 only; 0 = port + 9.
+admin_port = 0
+; Steamworks game server ports for verify_steam; 0 = port + 100 and + 101.
+steam_game_port = 0
+
+[paths]
+; The game data. A release holds gamedata.pak (encoded), decoded into
+; state/gamedata/ at start; nothing to do. A complete gamedata folder (made by
+; tools/prepare.py from a Naval Action install) is used instead when present.
+gamedata = gamedata
+datapack = gamedata.pak
+; An arena pack made by tools/arena_pack.py (maps.json, server/, client/).
+arenas = arenas
+; Careers, results, the map rotation and bans.json.
+state = state
+; Your own rulesets (a folder per ruleset id), searched before the shipped
+; rulesets/. Keep it outside the release folder so an upgrade keeps it.
+rulesets =
+; The battle listener; default native/bin/promod-battle (.exe on Windows).
+; listener = native/bin/promod-battle
+steam_bridge = steam_bridge/steam-auth-bridge
+; Your own TLS certificate and key for tls_port (PEM); both or neither.
+; tls_cert = /etc/letsencrypt/live/example.org/fullchain.pem
+; tls_key = /etc/letsencrypt/live/example.org/privkey.pem
+
+[master]
+; Master servers to be listed on, separated by spaces. The default is the
+; project's master. Empty: unlisted (players can still join by IP). Use
+; https:// where a master has it, so the listing token is not sent in clear.
+urls = http://master.navalpromod.org:27950
+
+[update]
+; When a master announces a new Promod release:
+;   notify  log it, mark this server "outdated" in the list, say it once in
+;           battle chat during every battle (the default);
+;   on      also update this server, Linux only: wait delay_days after the
+;           release and until nobody is seated, check the project's
+;           signature, unpack over this folder (server.cfg and state/ are
+;           kept) and exit with code 75 for the service to start it again;
+;   off     none of this.
+auto = notify
+delay_days = 3

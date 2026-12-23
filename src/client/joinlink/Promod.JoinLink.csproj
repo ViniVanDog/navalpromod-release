@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- promod-join.exe: the Windows handler for navalpromod:// server links.
+       Small and windowless (.NET Framework 4.8, which Windows 10 and 11
+       include), so a click on a link flashes no console. The installer
+       embeds it, writes it to <copy>/NAPromod/ and registers it for the
+       current user. It never passes the link to the game: see JoinLink.cs. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>promod-join</AssemblyName>
+    <RootNamespace>Promod.LinkHandler</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Compile Include="../loader/JoinLink.cs" Link="JoinLink.cs" />
+  </ItemGroup>
+</Project>

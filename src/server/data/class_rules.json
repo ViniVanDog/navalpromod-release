@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "status": "local; first guesses, nothing measured in battle",
+  "note": "perks.level fixes every level perk at that level and drops points (the officer's maxPerks slots are the limit). anySize offers modules and books of every hull size (rate band) to every hull, so the cut picks the best size variant. Santa upgrades (Christmas event items, 3214-3220), upgrades that set the own ship on fire (Fireship 124, Open Magazine 107, the Phoenix bow figures 527, 555, 1118), Floating Battery (962) and the Mortar Officer perk (628) are denied for every class. Modules, books and officer perks by the hull's class in the 2-2-1 (draft_rules.json rates: largest, middle, smallest). 'classes' applies to every set; 'sets' overrides one kind of one class in one set (e.g. sets.coastal.smallest.perks). allow null = every native choice; deny/allow list template ids; blockedEffects names effectGroups below and rejects any item or perk that improves one; cut true keeps only the Promod cut (promod_server/leaders.py): per slot pool, the modules/books with the best value of at least one battle modifier (ties lose to worse penalties), and perks with a battle effect, within the class's points and not outclassed for their cost. Native hull slots, unique books and conflicting upgrades still apply.",
+  "effectGroups": {
+    "range": {
+      "CANNON_MAX_ANGLE": "increase",
+      "CANNON_FORWARD_FLY_TIME": "increase",
+      "CANNON_FIREPOWER": "increase",
+      "CANNON_GRAVITY_MULTIPLIER": "decrease"
+    },
+    "accuracy": {
+      "CANNON_DISPERSION_PER100M": "decrease",
+      "CANNON_DISPERSION_VERTICAL_PER100M": "decrease",
+      "CANNON_DISPERSION_REDUCTION_SPEED": "increase"
+    },
+    "penetration": {
+      "CANNON_BASIC_PENETRATION": "increase"
+    },
+    "reload": {
+      "CANNON_RELOAD_TIME": "decrease"
+    },
+    "speed": {
+      "SHIP_MAX_SPEED": "increase",
+      "SHIP_ACCELERATION_MODIFIER": "increase"
+    },
+    "turning": {
+      "SHIP_TURNING_SPEED": "increase",
+      "SHIP_TURNING_SPEED_RHEAS": "increase"
+    }
+  },
+  "classes": {
+    "largest": {
+      "modules": {
+        "maxSlots": 3,
+        "allow": null,
+        "deny": [
+          107,
+          124,
+          527,
+          555,
+          962,
+          1118,
+          3214,
+          3215,
+          3216,
+          3217,
+          3218,
+          3219,
+          3220
+        ],
+        "blockedEffects": [],
+        "cut": true,
+        "anySize": true
+      },
+      "books": {
+        "maxSlots": 5,
+        "allow": null,
+        "deny": [],
+        "blockedEffects": [],
+        "cut": true,
+        "anySize": true
+      },
+      "perks": {
+        "points": 12,
+        "maxPerks": 5,
+        "level": 4,
+        "allow": null,
+        "deny": [
+          628
+        ],
+        "blockedEffects": [],
+        "cut": true
+      }
+    },
+    "middle": {
+      "modules": {
+        "maxSlots": 3,
+        "allow": null,
+        "deny": [
+          107,
+          124,
+          527,
+          555,
+          962,
+          1118,
+          3214,
+          3215,
+          3216,
+          3217,
+          3218,
+          3219,
+          3220
+        ],
+        "blockedEffects": [],
+        "cut": true,
+        "anySize": true
+      },
+      "books": {
+        "maxSlots": 5,
+        "allow": null,
+        "deny": [],
+        "blockedEffects": [],
+        "cut": true,
+        "anySize": true
+      },
+      "perks": {
+        "points": 12,
+        "maxPerks": 5,
+        "level": 4,
+        "allow": null,
+        "deny": [
+          628
+        ],
+        "blockedEffects": [],
+        "cut": true
+      }
+    },
+    "smallest": {
+      "modules": {
+        "maxSlots": 3,
+        "allow": null,
+        "deny": [
+          107,
+          124,
+          527,
+          555,
+          962,
+          1118,
+          3214,
+          3215,
+          3216,
+          3217,
+          3218,
+          3219,
+          3220
+        ],
+        "blockedEffects": [
+          "range"
+        ],
+        "cut": true,
+        "anySize": true
+      },
+      "books": {
+        "maxSlots": 5,
+        "allow": null,
+        "deny": [],
+        "blockedEffects": [
+          "range"
+        ],
+        "cut": true,
+        "anySize": true
+      },
+      "perks": {
+        "points": 12,
+        "maxPerks": 5,
+        "level": 4,
+        "allow": null,
+        "deny": [
+          628
+        ],
+        "blockedEffects": [
+          "range"
+        ],
+        "cut": true
+      }
+    }
+  },
+  "sets": {
+    "line": {},
+    "frigates": {},
+    "coastal": {}
+  }
+}

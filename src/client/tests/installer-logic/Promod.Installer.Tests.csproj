@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The installer's copy logic (Clone, FileClone) on fake game folders, and
+       the engine fixes found by pattern (EnginePatch.ApplyFound) on made-up
+       bytes: no game, no Steam. PROMOD_CLONE_DIR may name a folder on a file
+       system that clones (btrfs, XFS) to check clones too. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>promod-installer-tests</AssemblyName>
+    <RootNamespace>Promod.Installer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../patcher/Promod.Patcher.csproj" />
+    <Compile Include="../../installer/Clone.cs" Link="installer/Clone.cs" />
+    <Compile Include="../../installer/FileClone.cs" Link="installer/FileClone.cs" />
+    <Compile Include="../../installer/SteamLibrary.cs" Link="installer/SteamLibrary.cs" />
+    <Compile Include="../../installer/Hardening.cs" Link="installer/Hardening.cs" />
+    <Compile Include="../../installer/Progress.cs" Link="installer/Progress.cs" />
+    <Compile Include="../../installer/Screen.cs" Link="installer/Screen.cs" />
+    <Compile Include="../../installer/Texts.cs" Link="installer/Texts.cs" />
+    <EmbeddedResource Include="../../installer/lang/*.json" LogicalName="installer-lang/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

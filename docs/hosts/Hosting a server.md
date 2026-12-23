@@ -50,8 +50,8 @@ Get the archive for your machine from the project's Releases page:
 Not sure which you have? Run `uname -m`: `x86_64` means x64, `aarch64`
 means Arm.
 
-No public release is out yet. Until then, ask the project maintainer for an
-archive.
+The files are on the
+[Releases page](https://github.com/ViniVanDog/navalpromod-release/releases/latest).
 
 Releases come with a `SHA256SUMS` file. To check your download wasn't
 damaged, put both in the same folder and run:
@@ -231,6 +231,13 @@ comes with two:
 Apart from that, both use the same values: the ones the
 [Game rules](../players/Game%20rules.md) describe.
 
+A ruleset is a plain text file, `ruleset.json`. The server reads it when it
+starts: edit it in any text editor and restart the server. There is nothing
+to compile, and players install nothing.
+
+**Five ships per team is the maximum**, on every server and in every ruleset.
+`max_players` can go up to 64, but the players beyond the two teams watch.
+
 A ruleset holds:
 
 - **the format:** captains per team to start a round, whether everyone must
@@ -253,7 +260,9 @@ always right.
 The server list shows which ruleset a server runs. A server running a
 shipped ruleset unchanged is marked as official (✓). Change a single value
 and it shows as **modified**, with the changes listed, so players know what
-to expect before they join.
+to expect before they join. Their saved loadouts work there as well (what your
+rules don't allow is left off), but changes they make to a loadout on a
+modified server are not saved to their own.
 
 #### Making your own ruleset
 
@@ -368,7 +377,10 @@ numbers in their ship screens while they are on your server. At most 200
 item values.
 
 Your ruleset always shows as modified, even if you changed nothing: only the
-shipped ones can be official. The server list names every value you changed.
+shipped ones can be official. The server list names the values you changed
+only when you edit a shipped ruleset in place; for a ruleset with a name of
+its own it says "modified" and nothing more, so say in its `label` or your
+`motd` what is different.
 
 ### Server list
 

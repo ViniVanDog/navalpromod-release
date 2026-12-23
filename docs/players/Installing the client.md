@@ -3,6 +3,23 @@
 You need Naval Action from Steam. Promod never changes the Steam folder: it
 plays from its own copy.
 
+> [!IMPORTANT]
+> Install from the **normal, up-to-date Naval Action** in your Steam library,
+> **not the Nostalgia client**. Promod sails with Nostalgia-style handling, but
+> it runs on the current game; the installer refuses any other version.
+
+Before you install:
+
+- let Steam finish updating Naval Action;
+- in Steam, right-click Naval Action, then **Properties**, then **Betas**, and
+  make sure no beta is chosen;
+- if the installer says "this Naval Action is not the version Promod knows", it
+  found another version, or the game's files are damaged. Check the two points
+  above, then use **Properties**, **Installed Files**, **Verify integrity of
+  game files** and run the installer again. With more than one copy of the
+  game, name the right folder with `--game` (see
+  [Installer options](#installer-options)).
+
 1. Download the installer for your system from the project page:
    `promod-install-win-x64.exe` for Windows, or `promod-install-linux-x64` for
    Linux (you play through Proton).
@@ -108,6 +125,26 @@ until you press **Stop the server** or close the game. It is never shown in
 the server list; for a public server, see
 [Hosting a server](../hosts/Hosting%20a%20server.md). Its careers and its log
 are in the copy's `NAPromod/local`.
+
+### Change the rules of your own game
+
+An Offline / LAN game plays by the **public** ruleset, the one public servers
+use. Its values are in a text file you can edit:
+
+1. Press **Stop the server**.
+2. In your Promod folder, open `NAPromod/server/rulesets/public/ruleset.json`
+   in a text editor such as Notepad. Keep a copy of the original.
+3. Change the numbers you want and save. For example, `floodingScale` is how
+   fast leaks take in water, `leakRepairScale` how fast they are closed, and
+   `botSkill` how sharp the bots are.
+4. Start the battle again.
+
+Every value and its limits are in
+[Rulesets](../hosts/Hosting%20a%20server.md#rulesets). If the server doesn't
+start, look for a missing comma or a number outside its limits. Changes to
+your loadout during a game with changed rules are not saved, and a Promod
+update puts the original file back. Don't edit `NAPromod/local/server.cfg`:
+the game writes it again at every start.
 
 ## Settings
 

@@ -295,7 +295,7 @@ Promod::Promod(PromodOptions o) {
             }
     if (modes.empty()) throw PromodError("no enabled map runs a battle set from the mode cycle");
     for (const json& m : maps)
-        for (const json& name : m.at("modes")) validator(name.get<std::string>(), m);  // refuse a pool that cannot draft
+        for (const json& name : m.at("modes")) check_draft(name.get<std::string>(), m);  // refuse a pool that cannot draft
     directory = o.directory;
     fs::create_directories(directory);
     ledger = std::make_unique<Ledger>(directory / "promod.sqlite3");
@@ -334,9 +334,26 @@ Promod::Promod(PromodOptions o) {
         names.push_back(guns.at("fallback"));
         for (const json& name : names)
             if (!fittings->families.contains(name.get<std::string>())) throw PromodError("gunFamilies names an unknown gun family");
+        // A host's own default guns (ruleset sets.<set>.guns).
+        for (const auto& [set, spec] : rules.at("sets").items()) {
+            if (!spec.contains("guns")) continue;
+            for (const auto& [rate, family] : spec.at("guns").items()) {
+                const std::string where = "sets." + set + ".guns." + rate;
+                if (!fittings->families.contains(family.get<std::string>())) {
+                    std::string known;
+                    for (const auto& item : fittings->families.items()) known += (known.empty() ? "" : ", ") + item.key();
+                    throw PromodError(where + ": no gun family '" + family.get<std::string>() + "' (" + known + ")");
+                }
+                if (rate != "fallback" && !contains(spec.at("rates"), std::stoll(rate)))
+                    throw PromodError(where + ": the set has no ships of rate " + rate);
+            }
+        }
     }
-    min_per_team = std::max<long long>(1, std::min<long long>(5, o.min_per_team));
+    min_per_team = std::max<long long>(1, std::min<long long>(kMaxTeamSize, o.min_per_team));
     ready_up = o.ready_up;
+    auto_grow = o.auto_grow;
+    max_players = o.max_players;
+    own_sets_ = rules.at("sets");
     ready_up_timeout = std::max(0.0, o.ready_up_timeout);
     visitors_watch = o.visitors_watch;
     bots = o.bots;
@@ -362,6 +379,144 @@ Promod::~Promod() {
     }
 }
 
+// -- battle size ------------------------------------------------------------
+
+long long Promod::team_size(const std::optional<std::string>& mode_) const {
+    return py_int(get(rules.at("sets").at(mode_ ? *mode_ : mode), "teamSize", json(kTeamSize)));
+}
+
+long long Promod::most_ships(const std::string& mode_) const {
+    const long long own = py_int(get(own_sets_.at(mode_), "teamSize", json(kTeamSize)));
+    return auto_grow ? std::max(own, std::min(kMaxTeamSize, max_players / 2)) : own;
+}
+
+long long Promod::wanted_ships() const {
+    std::array<long long, 2> seated{0, 0};
+    for (const auto& [account, team] : present()) ++seated[static_cast<std::size_t>(team)];
+    // Seats may be uneven after captains left: nobody seated loses their place.
+    return std::max({(static_cast<long long>(sessions.size()) + 1) / 2, seated[0], seated[1]});
+}
+
+long long Promod::seats_open() const {
+    // A captain who sits down now sails in the next round, which grows for them.
+    if (!auto_grow || (phase != "waiting" && phase != "results")) return team_size();
+    return std::max(team_size(), std::min(most_ships(mode), wanted_ships()));
+}
+
+// The set at that size on that arena. Throws, and changes nothing, when the
+// arena has no legal team of it.
+std::shared_ptr<const Promod::PoolEntry> Promod::resize(const std::string& mode_, const json& arena_, long long size) {
+    const json& own = own_sets_.at(mode_);
+    json before = rules["sets"][mode_];
+    if (size == py_int(get(own, "teamSize", json(kTeamSize)))) {
+        rules["sets"][mode_] = own;
+        return pool_entry(mode_, arena_);
+    }
+    rules["sets"][mode_] = grown_set(own, mode_, size);
+    try {
+        try {
+            return pool_entry(mode_, arena_);
+        } catch (const PromodError&) {
+            // Not with the host's copiesPerShip: as many as the size needs, then.
+            if (!own.contains("copiesPerShip")) throw;
+            rules["sets"][mode_].erase("copiesPerShip");
+            return pool_entry(mode_, arena_);
+        }
+    } catch (const PromodError&) {
+        rules["sets"][mode_] = std::move(before);
+        throw;
+    }
+}
+
+void Promod::grow() {
+    if (!auto_grow) return;
+    const long long own = py_int(get(own_sets_.at(mode), "teamSize", json(kTeamSize)));
+    const long long size = std::max(own, std::min(most_ships(mode), wanted_ships()));
+    const long long had = team_size();
+    const std::string map_ = arena().at("id");
+    for (long long ships = size; ships >= own; --ships) {
+        if (no_team_.count({mode, map_, ships})) continue;
+        try {
+            if (ships == had) {
+                pool_entry(mode, arena());  // the rotation may have come to another arena
+                return;
+            }
+            resize(mode, arena(), ships);
+            log_info("Promod: " + std::to_string(sessions.size()) + " here, the next battle is " + std::to_string(ships) + "v" +
+                         std::to_string(ships), kSource);
+            return;
+        } catch (const PromodError& error) {
+            if (ships == own) throw;
+            no_team_.insert({mode, map_, ships});
+            log_warning("Promod: no " + std::to_string(ships) + "v" + std::to_string(ships) + " on this map: " + error.what(), kSource);
+        }
+    }
+}
+
+long long Promod::captains_needed() const { return std::min(min_per_team, team_size()); }
+
+long long Promod::most_captains_needed() const {
+    long long most = 1;
+    for (const std::string& name : modes) most = std::max(most, std::min(min_per_team, team_size(name)));
+    return most;
+}
+
+bool Promod::standard_battles() {
+    if (auto_grow) return false;
+    for (const std::string& name : modes)
+        if (team_size(name) != kTeamSize || get(rules.at("sets").at(name), "pickMode", json("draft")) != json("draft")) return false;
+    // Not only as the host wrote it: a mix of rates may need a ship twice (set_validator).
+    for (const json& arena_ : maps)
+        for (const json& name : arena_.at("modes"))
+            if (validator(name.get<std::string>(), arena_)->copies != 1) return false;
+    return true;
+}
+
+void Promod::check_draft(const std::string& mode_, const json& arena_) {
+    const auto made = validator(mode_, arena_);
+    const json& spec = rules.at("sets").at(mode_);
+    const bool free = get(spec, "pickMode", json("draft")) == json("free");
+    const RoundDraft trial(made, rules, {}, "check", 0, mode_);  // throws when its bans have no ship to ban
+    // The host changed the size: say when the draft is hardly one. The standard teams are known.
+    if (!spec.contains("teamSize") || free || made->copies > 1 || !judged_.insert({mode_, made.get()}).second) return;
+    const DraftStrength strength = draft_strength(*made, rules, mode_);
+    // A little over today's Line (0.70 and 0.21), the least of a choice Promod ships.
+    if (strength.sameness <= 0.72 && strength.blocked <= 0.25) return;
+    const auto percent = [](double share) { return std::to_string(std::lround(share * 100)) + "%"; };
+    log_warning("Promod: " + mode_ + " has a weak draft at " + std::to_string(made->team_size()) + " ships a team: after the bans two "
+                "teams share about " + percent(strength.sameness) + " of their ships" +
+                    (strength.blocked > 0 ? ", and " + percent(strength.blocked) + " of ban rounds leave no legal team" : "") +
+                    ". Fewer bans, more rates, copiesPerShip or pickMode 'free' help",
+                kSource);
+}
+
+// What each battle set comes to, for the client's Offline / LAN page.
+json Promod::outcome() {
+    json out = json::object();
+    for (const json& arena_ : maps)
+        for (const json& name_ : arena_.at("modes")) {
+            const std::string name = name_;
+            const auto made = validator(name, arena_);
+            const RoundDraft trial(made, rules, {}, "check", 0, name);
+            json one = {{"teamSize", made->team_size()}, {"copies", made->copies}, {"cap", made->cap.to_double()},
+                        {"floor", static_cast<double>(made->floor) / 1e6}, {"bans", trial.ban_rounds}};
+            if (auto_grow && most_ships(name) > team_size(name)) {  // and with every slot taken
+                const json own = rules["sets"][name];
+                for (long long size = most_ships(name); size > made->team_size(); --size) try {
+                        const auto grown = resize(name, arena_, size)->validator;
+                        const RoundDraft last(grown, rules, {}, "check", 0, name);
+                        one["grown"] = {{"teamSize", size}, {"copies", grown->copies}, {"cap", grown->cap.to_double()},
+                                        {"bans", last.ban_rounds}, {"ships", get(rules["sets"][name], "shipsPerRate", json())}};
+                        break;
+                    } catch (const PromodError&) {}
+                rules["sets"][name] = own;
+            }
+            // Maps may differ in their ships: the least of them.
+            if (!out.contains(name) || one["bans"] < out[name]["bans"]) out[name] = one;
+        }
+    return out;
+}
+
 // -- catalogue ------------------------------------------------------------
 
 json Promod::pool(const std::string& mode_, const json& arena_) const {
@@ -383,7 +538,7 @@ json Promod::pool(const std::string& mode_, const json& arena_) const {
 
 std::shared_ptr<const Promod::PoolEntry> Promod::pool_entry(const std::string& mode_, const json& arena_) {
     const json id = get(arena_, "id", json());
-    const auto key = std::make_pair(mode_, id.is_string() ? id.get<std::string>() : std::string());
+    const auto key = std::make_tuple(mode_, id.is_string() ? id.get<std::string>() : std::string(), team_size(mode_));
     if (id.is_string())
         if (const auto found = pools_.find(key); found != pools_.end()) return found->second;
     auto entry = std::make_shared<PoolEntry>();
@@ -391,7 +546,7 @@ std::shared_ptr<const Promod::PoolEntry> Promod::pool_entry(const std::string& m
     std::vector<std::string> presets;
     for (const json& h : entry->pool) presets.push_back(h.at("preset"));
     entry->presets = presets;
-    const auto validator_key = std::make_pair(mode_, presets);
+    const auto validator_key = std::make_tuple(mode_, team_size(mode_), presets);
     auto found = validators_.find(validator_key);
     if (found == validators_.end()) {
         try {
@@ -465,17 +620,20 @@ std::vector<std::string> Promod::gun_families(const std::string& preset, const s
     const json& rates = rules.at("sets").at(mode_ ? *mode_ : mode).at("rates");
     const long long rate = hulls.at(preset).rate;
     if (!truthy(guns) || !contains(rates, rate)) return {};
-    const auto at = static_cast<std::size_t>(std::find(rates.begin(), rates.end(), json(rate)) - rates.begin());
-    std::vector<std::string> out{guns.at("byRate").at(at).get<std::string>()};
-    const std::string fallback = guns.at("fallback");
+    const std::size_t at = place_index(rules.at("sets").at(mode_ ? *mode_ : mode), rate);
+    const json own = get(rules.at("sets").at(mode_ ? *mode_ : mode), "guns", json::object());
+    std::vector<std::string> out{get(own, std::to_string(rate), guns.at("byRate").at(at)).get<std::string>()};
+    const std::string fallback = get(own, "fallback", guns.at("fallback"));
     if (fallback != out[0]) out.push_back(fallback);
     return out;
 }
 
 const char* Promod::ship_class(const std::string& preset, const std::optional<std::string>& mode_) const {
-    std::vector<long long> rates;
-    for (const json& rate : rules.at("sets").at(mode_ ? *mode_ : mode).at("rates")) rates.push_back(py_int(rate));
-    return place(rates, hulls.at(preset).rate);
+    static const std::vector<long long> kPlaces{0, 1, 2};
+    const json& spec = rules.at("sets").at(mode_ ? *mode_ : mode);
+    const long long rate = hulls.at(preset).rate;
+    if (!contains(spec.at("rates"), rate)) return nullptr;
+    return place(kPlaces, static_cast<long long>(place_index(spec, rate)));
 }
 
 std::shared_ptr<const ClassPolicy> Promod::policy(const std::string& preset) const {
@@ -546,6 +704,8 @@ json Promod::fitting(const std::string& account, const std::string& preset) {
         if (!cannons.is_null()) {
             std::vector<std::vector<std::string>> earlier{families, {}};
             for (const auto& [name, set] : rules.at("sets").items()) earlier.push_back(gun_families(preset, name));
+            // Saved on a server with other default guns: the same choice of battery here.
+            for (const auto& item : fittings->families.items()) earlier.push_back({item.key(), "medium"});
             for (const auto& family : earlier) {
                 const json found = fittings->cannon_mode(hull, cannons, family);
                 if (truthy(found)) {
@@ -1455,6 +1615,8 @@ Answer Promod::answer(const std::string& token, const json& data, const std::opt
     const json action = data.contains("action") ? data.at("action") : json("state");
     const double now = clock();
     me.seen = now;
+    const json held = get(data, "careers", json());
+    me.careers = held.is_string() ? std::optional<std::string>(held.get<std::string>()) : std::nullopt;
     if (action == "equipment" || action == "fit" || action == "perks") {
         if (!me.kit_pace.take(now, kKitRate, kKitBurst)) throw TooFast("too many equipment requests; wait a moment", client_text("too_many_equipment"));
         const json preset_value = get(data, "preset", json());
@@ -1543,6 +1705,7 @@ Answer Promod::answer(const std::string& token, const json& data, const std::opt
         bool any_alive = false;
         for (const json& row : rows) any_alive = any_alive || row.at("alive").get<bool>();
         if (seats.erase(account)) lobby_ready.erase(account);
+        resting.erase(account);
         assignments.erase(account);
         for (auto& votes : concede_votes) votes.erase(account);
         if (draft) draft->release(account);
@@ -1571,19 +1734,25 @@ Answer Promod::answer(const std::string& token, const json& data, const std::opt
         if (phase != "draft" || !draft) throw PromodError("the draft is not running", client_text("draft_not_running"));
         const auto team = seats.find(account);
         if (team == seats.end()) throw PromodError("choose a team first", client_text("choose_team"));
+        relieve();
+        if (resting.count(account)) throw PromodError("you sit this round out: it has fewer ships than captains", client_text("sits_out"));
         const std::string hull = hull_text(get(data, "hull", json()));
-        draft->tick(now, present());  // whose turn it is right now
+        draft->tick(now, drafting());  // whose turn it is right now
         if (action == "ban") draft->nominate(team->second, account, hull, now);
         else if (action == "pick") draft->pick(team->second, account, hull, now);
         else if (action == "claim") draft->claim(team->second, account, hull, now);
         else draft->mark_ready(account);
-        draft->tick(now, present());
+        draft->tick(now, drafting());
     } else if (action == "resume") {
         if (!state || phase != "active" || !failure.empty()) throw PromodError("battle is changing maps; try again shortly", client_text("changing_maps"));
         if (!assignments.count(account) && !watching.count(account)) throw PromodError("join or spectate the battle first", client_text("join_or_spectate"));
         handoff(me);
     } else if (action == "left") {
-        me.in_battle = false;  // the client left the battle scene (Leave, round end or lost connection)
+        // The client left the battle scene (Leave, round end or lost connection).
+        // The last round's scene often ends just after the next round's hand-off:
+        // seq says which battle was left, and that one is not this one.
+        const json left = get(data, "seq", json());
+        if (!left.is_number_integer() || left.get<long long>() <= 0 || left.get<long long>() >= me.battle_seq) me.in_battle = false;
     } else if (action == "watch") {
         if (!state || phase != "active" || !failure.empty()) throw PromodError("battle is changing maps; try again shortly", client_text("changing_maps"));
         if (!me.watch_pace.take(now, kWatchRate, kWatchBurst)) throw TooFast("too many watch requests; wait a moment", client_text("too_many_watch"));
@@ -1642,9 +1811,10 @@ void Promod::seat(Player& me, const json& team, double now) {
     std::array<int, 2> counts_{0, 0};
     for (const auto& [a, t] : present())
         if (a != account) ++counts_[static_cast<std::size_t>(t)];
-    if (!team_allowed(counts_, team)) throw PromodError("that team would unbalance the humans", client_text("team_unbalanced"));
+    if (!team_allowed(counts_, team, seats_open())) throw PromodError("that team would unbalance the humans", client_text("team_unbalanced"));
     if (!me.seat_pace.take(now, kSeatRate, kSeatBurst)) throw TooFast("too many seat changes; wait a moment", client_text("too_many_seat_changes"));
     seats[account] = static_cast<int>(team.get<long long>());
+    resting.erase(account);
     lobby_ready.erase(account);  // the others stay ready: one player's moves cannot hold the draft
     if (draft) draft->release(account);
 }
@@ -1709,7 +1879,7 @@ void Promod::late_join(std::unique_lock<std::recursive_mutex>& guard, const std:
     std::array<int, 2> humans{0, 0};
     for (const auto& [account, seat] : assignments)
         if (seat >= 0 && static_cast<std::size_t>(seat) < entries.size()) ++humans[static_cast<std::size_t>(entries[static_cast<std::size_t>(seat)].team)];
-    if (!team_allowed(humans, json(team))) throw PromodError("that team would unbalance the humans", client_text("team_unbalanced"));
+    if (!team_allowed(humans, json(team), team_size())) throw PromodError("that team would unbalance the humans", client_text("team_unbalanced"));
     const std::string name = me->name;
     for (const RosterEntry& entry : entries)
         if (entry.name == name) throw PromodError("that ship cannot be taken over", client_text("cannot_take_over"));
@@ -1728,6 +1898,7 @@ void Promod::late_join(std::unique_lock<std::recursive_mutex>& guard, const std:
     const RosterEntry bot = entries[static_cast<std::size_t>(at)];
     entries[static_cast<std::size_t>(at)] = entry;
     assignments[account] = at;
+    const bool sat_out = resting.erase(account);  // they sail after all
     names[name] = "human:" + account;
     round_woods[name] = wood(account, entry.preset);
     const auto put_back = [&] {
@@ -1735,6 +1906,7 @@ void Promod::late_join(std::unique_lock<std::recursive_mutex>& guard, const std:
         if (static_cast<std::size_t>(at) < entries.size() && entries[static_cast<std::size_t>(at)].name == name)
             entries[static_cast<std::size_t>(at)] = bot;
         if (assignments.count(account) && assignments.at(account) == at) assignments.erase(account);
+        if (sat_out) resting.insert(account);
         names.erase(name);
         round_woods.erase(name);
         try {
@@ -1752,6 +1924,7 @@ void Promod::late_join(std::unique_lock<std::recursive_mutex>& guard, const std:
     }
     if (generation != sent_for || phase != "active") return;
     seats[account] = team;  // and on that team for the next round
+    if (const auto times = times_rested_.find(account); sat_out && times != times_rested_.end()) --times->second;
     if (Player* again = player(token, address)) handoff(*again);
 }
 
@@ -1861,7 +2034,7 @@ bool Promod::reply_base_current(const ReplyBase& base, const std::optional<json>
         base.index != index || base.generation != generation || base.failure != failure ||
         base.failure_id != failure_text.id || base.failure_args != failure_text.args || base.result_serial != result_serial ||
         (result_serial >= 0 && base.result_refused != result_refused_) || base.ledger != ledger.get() ||
-        base.ledger_revision != ledger->revision() || base.min_per_team != min_per_team ||
+        base.ledger_revision != ledger->revision() || base.min_per_team != min_per_team || base.team_size != team_size() ||
         base.engage_seconds != engagement.seconds || base.ready_up != ready_up || base.sailing_model != sailing_model ||
         base.seats != seats || base.names != names || base.round_woods != round_woods || base.state != state ||
         base.sessions.size() != sessions.size())
@@ -1896,6 +2069,7 @@ Promod::ReplyBase& Promod::reply_base(const std::optional<json>& state, const st
     base->names = names;
     base->round_woods = round_woods;
     base->min_per_team = min_per_team;
+    base->team_size = team_size();
     base->engage_seconds = engagement.seconds;
     base->ready_up = ready_up;
     base->sailing_model = sailing_model;
@@ -1910,6 +2084,10 @@ Promod::ReplyBase& Promod::reply_base(const std::optional<json>& state, const st
         row["br"] = hull != hulls.end() ? json(hull->second.battle_rating) : json(0);
         row["rate"] = hull != hulls.end() ? json(hull->second.rate) : json(nullptr);
     }
+    json careers = json::object();
+    for (const json& row : rows) careers[row.at("name").get<std::string>()] = row.at("career");
+    if (careers != careers_ || !careers_serial_) careers_ = std::move(careers), ++careers_serial_;
+    base->careers_key = generation + ":" + std::to_string(careers_serial_);
     // After the careers: an unknown name's first identity() write is in them.
     base->ledger_revision = ledger->revision();
     const json& arena_ = arena();
@@ -1980,7 +2158,8 @@ Promod::ReplyBase& Promod::reply_base(const std::optional<json>& state, const st
                    {"sinkCount", get(st, "sinkCount", json(0))},
                    {"timerRule", "half-sink-interval"},
                    {"engageSeconds", engagement.seconds},
-                   {"minPerTeam", min_per_team},
+                   {"minPerTeam", captains_needed()},
+                   {"teamSize", validator_->team_size()},
                    {"readyUp", ready_up},
                    {"intermission", phase != "active"},
                    {"error", failure}};
@@ -2021,7 +2200,7 @@ Answer Promod::state_reply(Player& me, double now) {
     double phase_left = 0;
     if (phase == "draft") {
         phase_name = draft->phase == "bans" ? "draft-bans" : draft->phase == "picks" ? "draft-picks" : "loadout";
-        phase_left = draft->seconds_left(now, my_team_seat);
+        phase_left = draft->seconds_left(now, my_team_seat, account);
     } else {
         phase_name = phase == "results" ? "intermission" : phase;
         phase_left = phase == "results" ? std::max(0.0, phase_deadline.value() - now) : 0;
@@ -2072,20 +2251,20 @@ Answer Promod::state_reply(Player& me, double now) {
     const std::set<std::string> team_captains = my_team ? captains(*my_team, rows) : std::set<std::string>();
     // Each ship's idle-penalty timer goes to its own team only: an
     // enemy's timer tells when it must close in. The results show them all.
-    std::shared_ptr<const ReplyPart> slots;
-    if (phase != "results") {
-        auto masked = base.slots.find(my_team);
-        if (masked == base.slots.end()) {
-            json made = rows;
-            for (json& row : made)
-                if (!my_team || row.at("team") != *my_team) row["engageLeft"] = nullptr;
-            masked = base.slots.emplace(my_team, std::make_shared<const ReplyPart>(std::move(made))).first;
+    // The careers change once a round and are most of the slots: a client that
+    // says it holds these ("careers", the key it was last sent) gets them left out.
+    const bool holds_careers = me.careers && *me.careers == base.careers_key;
+    const int seen_by = phase == "results" ? 2 : my_team.value_or(-1);
+    auto shown_rows = base.slots.find({seen_by, holds_careers});
+    if (shown_rows == base.slots.end()) {
+        json made = rows;
+        for (json& row : made) {
+            if (seen_by != 2 && row.at("team") != seen_by) row["engageLeft"] = nullptr;
+            if (holds_careers) row.erase("career");
         }
-        slots = masked->second;
-    } else {
-        if (!base.all_rows) base.all_rows = std::make_shared<const ReplyPart>(rows);
-        slots = base.all_rows;
+        shown_rows = base.slots.emplace(std::make_pair(seen_by, holds_careers), std::make_shared<const ReplyPart>(std::move(made))).first;
     }
+    std::shared_ptr<const ReplyPart> slots = shown_rows->second;
     const json own_slot = slot_of(assignments, account);
     const json* own = row_at(slots->value, own_slot);
     long long votes = 0;
@@ -2099,7 +2278,7 @@ Answer Promod::state_reply(Player& me, double now) {
         std::array<int, 2> after = base.seated;
         if (seat_ != seats.end()) after[static_cast<std::size_t>(seat_->second)] -= 1;
         const bool open = phase != "loading" && phase != "active";  // as seat() has it
-        const std::pair<bool, bool> can_seat{open && my_seat != 0 && team_allowed(after, 0), open && my_seat != 1 && team_allowed(after, 1)};
+        const std::pair<bool, bool> can_seat{open && my_seat != 0 && team_allowed(after, 0, seats_open()), open && my_seat != 1 && team_allowed(after, 1, seats_open())};
         auto teams = base.team_lists.find(can_seat);
         if (teams == base.team_lists.end()) {
             json made = base.teams;
@@ -2114,7 +2293,10 @@ Answer Promod::state_reply(Player& me, double now) {
     json& mine = reply_.own;
     mine["seat"] = my_seat;
     mine["phaseSecondsLeft"] = py_round(phase_left, 1);
-    mine["draft"] = draft && phase == "draft" ? draft->public_view(account, my_team_seat, display_names(), now) : json(nullptr);
+    const bool sits_out = phase != "waiting" && phase != "results" && seat_ != seats.end() && resting.count(account);
+    if (sits_out) mine["sitsOut"] = true;  // seated, without a ship this round: they see the draft as a visitor does
+    if (me.careers) mine["careers"] = base.careers_key;
+    mine["draft"] = draft && phase == "draft" ? draft->public_view(account, sits_out ? std::nullopt : my_team_seat, display_names(), now) : json(nullptr);
     mine["engageLeft"] = own && own->at("alive").get<bool>() ? own->at("engageLeft") : json(nullptr);
     mine["ownSlot"] = own_slot;
     mine["watching"] = watching.count(account) != 0;
@@ -2132,18 +2314,75 @@ Answer Promod::state_reply(Player& me, double now) {
     mine["career"] = career_profile("human:" + account);
     // Both teams and spectators see each claimed ship's wood, so the host
     // knows nothing the captains don't.
-    if (draft && phase == "draft")
+    if (draft && phase == "draft") {
         for (const auto& [who, claim] : draft->claims)
             mine["draft"]["teams"][static_cast<std::size_t>(claim.first)]["woods"][claim.second] = wood(who, claim.second);
+        for (std::size_t t = 0; t < 2; ++t) {
+            // Beside the picks: a team may bring a ship twice, each in its own wood.
+            json woods = json::array();
+            const auto sailing = draft->captains(static_cast<int>(t));
+            for (std::size_t i = 0; i < sailing.size(); ++i)
+                woods.push_back(sailing[i] ? json(wood(*sailing[i], draft->picks[t][i])) : json(nullptr));
+            mine["draft"]["teams"][t]["pickWoods"] = woods;
+        }
+    }
     return reply_;
 }
 
 // -- round lifecycle ----------------------------------------------------------
 
+std::map<std::string, int> Promod::drafting() const {
+    std::map<std::string, int> out = present();
+    for (const std::string& account : resting) out.erase(account);
+    return out;
+}
+
+// A team's seated players, the first to sail first.
+std::vector<std::string> Promod::by_turn_to_sail(int team) const {
+    std::map<std::string, long long> joined;
+    for (const auto& [token, player] : sessions) joined[player.account] = player.joined;
+    const auto turn = [&](const std::string& account) {
+        const auto times = times_rested_.find(account);
+        return std::make_pair(times == times_rested_.end() ? 0 : -times->second, joined.at(account));
+    };
+    std::vector<std::string> out;
+    for (const auto& [account, seat_] : present())
+        if (seat_ == team) out.push_back(account);
+    std::sort(out.begin(), out.end(), [&](const std::string& a, const std::string& b) { return turn(a) < turn(b); });
+    return out;
+}
+
+void Promod::choose_resting() {
+    resting.clear();
+    for (auto it = times_rested_.begin(); it != times_rested_.end();) it = session_of(it->first) ? std::next(it) : times_rested_.erase(it);
+    const auto size = static_cast<std::size_t>(team_size());
+    for (int team = 0; team < 2; ++team) {
+        const std::vector<std::string> seated = by_turn_to_sail(team);
+        for (std::size_t i = size; i < seated.size(); ++i) resting.insert(seated[i]);
+    }
+    for (const std::string& account : resting) ++times_rested_[account];
+    if (!resting.empty())
+        log_info("Promod: " + std::to_string(resting.size()) + " seated captains sit out this " + std::to_string(size) + "v" + std::to_string(size), kSource);
+}
+
+void Promod::relieve() {
+    if (resting.empty()) return;
+    const auto size = static_cast<std::size_t>(team_size());
+    for (int team = 0; team < 2; ++team) {
+        std::size_t sailing = 0;
+        for (const auto& [account, seat_] : drafting()) sailing += seat_ == team;
+        for (const std::string& account : by_turn_to_sail(team)) {
+            if (sailing >= size) break;
+            if (resting.erase(account)) --times_rested_[account], ++sailing;
+        }
+    }
+}
+
 void Promod::start_draft(double now) {
     lobby_ready.clear();
     ready_since.reset();
-    draft = std::make_unique<RoundDraft>(current_validator(), rules, present(), hex_token(8), now, mode);
+    choose_resting();
+    draft = std::make_unique<RoundDraft>(current_validator(), rules, drafting(), hex_token(8), now, mode);
     phase = "draft";
     phase_deadline.reset();
 }
@@ -2186,33 +2425,29 @@ void Promod::begin() {
     concede_votes = {};
     conceded = false;
     const auto display = display_names();
-    const auto seated = present();
-    std::map<std::pair<int, std::string>, std::string> claimed;
-    std::set<std::string> claimers;
-    for (const auto& [account, claim] : draft->claims) {
-        const auto seat_ = seated.find(account);
-        if (seat_ != seated.end() && seat_->second == claim.first) {
-            claimed[claim] = account;
-            claimers.insert(account);
-        }
-    }
+    const auto seated = drafting();
+    // Each drafted ship's captain: who claimed it, else a seated one without a ship.
+    std::array<std::vector<std::optional<std::string>>, 2> sailing;
     for (int team = 0; team < 2; ++team) {
+        auto& captains_ = sailing[static_cast<std::size_t>(team)] = draft->captains(team, seated);
+        std::set<std::string> claimers;
+        for (const auto& who : captains_)
+            if (who) claimers.insert(*who);
         std::vector<std::string> waiting;  // sorted: the map is
         for (const auto& [account, t] : seated)
             if (t == team && !claimers.count(account)) waiting.push_back(account);
         std::size_t next = 0;
-        for (const std::string& preset : draft->picks[static_cast<std::size_t>(team)])
-            if (next < waiting.size() && !claimed.count({team, preset})) claimed[{team, preset}] = waiting[next++];
+        for (auto& who : captains_)
+            if (next < waiting.size() && !who) who = waiting[next++];
     }
     std::map<std::string, long long> flags;
     for (const auto& [token, player] : sessions) flags[player.account] = player.flag;
     std::vector<RosterEntry> rows;
-    std::array<std::size_t, 2> taken{0, 0};
     for (int t = 0; t < 2; ++t)
-        for (int i = 0; i < 5; ++i) {  // ten slots in roster order, five per team
-            const std::string preset = draft->picks[static_cast<std::size_t>(t)].at(taken[static_cast<std::size_t>(t)]++);
-            const auto account = claimed.find({t, preset});
-            if (account == claimed.end()) {
+        for (std::size_t i = 0; i < draft->picks[static_cast<std::size_t>(t)].size(); ++i) {  // slots in roster order, team by team
+            const std::string preset = draft->picks[static_cast<std::size_t>(t)][i];
+            const auto& account = sailing[static_cast<std::size_t>(t)][i];
+            if (!account) {
                 if (bots) {
                     rows.push_back(bot_entry(t, preset, rows));
                     round_woods[rows.back().name] = kDefaultWood;
@@ -2223,18 +2458,18 @@ void Promod::begin() {
             entry.team = t;
             entry.nation = kTeamNation;
             entry.preset = preset;
-            entry.name = display.at(account->second);
-            entry.flag = flags.count(account->second) ? flags.at(account->second) : 0;
+            entry.name = display.at(*account);
+            entry.flag = flags.count(*account) ? flags.at(*account) : 0;
             try {
-                rows.push_back(equipped(account->second, preset, entry));
-                round_woods[entry.name] = wood(account->second, preset);
+                rows.push_back(equipped(*account, preset, entry));
+                round_woods[entry.name] = wood(*account, preset);
             } catch (const std::exception& error) {
                 // Not even the default fitting: the hull's own, as the battle server has it.
                 log_warning("Promod: " + preset + " sails unfitted (" + error.what() + ")", kSource);
                 rows.push_back(entry);
             }
-            names[entry.name] = "human:" + account->second;
-            assignments[account->second] = static_cast<long long>(rows.size()) - 1;
+            names[entry.name] = "human:" + *account;
+            assignments[*account] = static_cast<long long>(rows.size()) - 1;
         }
     entries = rows;
     write_entries();
@@ -2258,7 +2493,7 @@ bool Promod::teams_full() const {
     const auto seated = counts().second;
     // With bots, they make up the sides: one captain on either starts a round.
     if (bots) return seated[0] + seated[1] >= 1;
-    return std::min(seated[0], seated[1]) >= min_per_team;
+    return std::min(seated[0], seated[1]) >= captains_needed();
 }
 
 bool Promod::teams_playable() const {
@@ -2367,6 +2602,7 @@ void Promod::step(double now, std::unique_lock<std::recursive_mutex>* guard) {
             phase = "waiting";
         }
     }
+    if (phase == "waiting") grow();
     if (phase == "waiting" && (ready_to_draft() || ready_timed_out(now))) start_draft(now);
     if (phase == "draft") {
         // A player who leaves mid-draft does not undo it: the AI picks for them and
@@ -2377,7 +2613,8 @@ void Promod::step(double now, std::unique_lock<std::recursive_mutex>* guard) {
             draft.reset();
             return;
         }
-        draft->tick(now, present());
+        relieve();
+        draft->tick(now, drafting());
         if (draft->phase == "done") launch_round(now);
     }
     if (phase == "loading") {
@@ -2395,7 +2632,7 @@ void Promod::launch_round(double now) {
         // map first (~15 s on a desktop); a running one switches in under 8 s.
         phase_deadline = now + kListenerStartSeconds;
     } else {
-        phase_deadline = now + kMapSwitchSeconds;
+        phase_deadline = now + map_switch_seconds(entries.size());
     }
 }
 

@@ -238,12 +238,15 @@ void Gate::check_build(const json& given) const {
 }
 
 Identity Gate::identify(const json& body, const std::string& ip) {
-    if (network_only && !network_address(ip))
+    if (network_only && !network_address(ip) && !in_networks(ip))
         throw JoinRefused("network", "this game takes players from its own network only", client_text("network_only"));
     if (!body.is_object()) throw JoinRefused("request", "expected an object");
     if (!equals_protocol(get(body, "protocol", json())))
         throw JoinRefused("protocol", "this server speaks Promod protocol " + std::to_string(kProtocol) + "; update your client",
                           client_text("other_protocol", {std::to_string(kProtocol)}));
+    // A client from before 0.1.2 shows five seats and one of each ship.
+    if (!standard_battles && get(body, "battleSizes", json()) != json(true))
+        throw JoinRefused("protocol", "this server runs its own battle size; update Promod to join it", client_text("battle_size_update"));
     check_build(get(body, "gameBuild", json()));
     Identity identity;
     identity.name = clean_name(get(body, "name", json()));
@@ -370,12 +373,17 @@ std::optional<std::uint32_t> ipv4_of(std::string text) {
     return value;
 }
 
+// The addresses Hamachi (25/8) and Radmin VPN (26/8) give their networks.
+// On paper they are public, but nobody uses them on the open internet.
+bool vpn_ipv4(std::uint32_t ip) { return (ip >> 24) == 25 || (ip >> 24) == 26; }
+
 // Not reachable from the internet as itself: 0/8, 10/8, 100.64/10 (shared,
-// carrier NAT), 127/8, 169.254/16, 172.16/12, 192.168/16, 224/3.
+// carrier NAT, Tailscale), 127/8, 169.254/16, 172.16/12, 192.168/16, 224/3
+// and the VPN ranges.
 bool public_ipv4(std::uint32_t ip) {
     const auto in = [ip](std::uint32_t net, int bits) { return (ip >> (32 - bits)) == (net >> (32 - bits)); };
     return !(in(0x00000000, 8) || in(0x0A000000, 8) || in(0x64400000, 10) || in(0x7F000000, 8) || in(0xA9FE0000, 16) ||
-             in(0xAC100000, 12) || in(0xC0A80000, 16) || in(0xE0000000, 3));
+             in(0xAC100000, 12) || in(0xC0A80000, 16) || in(0xE0000000, 3) || vpn_ipv4(ip));
 }
 
 std::uint32_t swapped(std::uint32_t ip) {
@@ -389,13 +397,33 @@ bool network_address(const std::string& ip) {
         const std::uint32_t a = *v4;
         const auto in = [a](std::uint32_t net, int bits) { return (a >> (32 - bits)) == (net >> (32 - bits)); };
         return in(0x7F000000, 8) || in(0x0A000000, 8) || in(0xAC100000, 12) || in(0xC0A80000, 16) || in(0x64400000, 10) ||
-               in(0xA9FE0000, 16);
+               in(0xA9FE0000, 16) || vpn_ipv4(a);
     }
     std::string text = ip;
     for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (text == "::1") return true;
+    if (starts_with(text, "2620:9b::") && text.size() <= 18) return true;  // Hamachi, 2620:9b::/96
     return starts_with(text, "fc") || starts_with(text, "fd") || starts_with(text, "fe8") || starts_with(text, "fe9") ||
            starts_with(text, "fea") || starts_with(text, "feb");
+}
+
+Network parse_network(const std::string& text) {
+    const std::size_t slash = text.find('/');
+    const std::optional<std::uint32_t> ip = ipv4_of(text.substr(0, slash));
+    const std::string size = slash == std::string::npos ? "32" : text.substr(slash + 1);
+    const bool number = !size.empty() && size.size() <= 2 && size.find_first_not_of("0123456789") == std::string::npos;
+    const int bits = number ? std::stoi(size) : 0;
+    if (!ip || bits < 8 || bits > 32)
+        throw PromodError("networks: '" + text + "' is not a network, such as 25.0.0.0/8 (8 to 32 after the slash)");
+    return {*ip >> (32 - bits), bits};
+}
+
+bool Gate::in_networks(const std::string& ip) const {
+    const std::optional<std::uint32_t> v4 = ipv4_of(ip);
+    if (!v4) return false;
+    for (const Network& network : networks)
+        if (*v4 >> (32 - network.bits) == network.net) return true;
+    return false;
 }
 
 bool steam_ticket_from_ip(const std::string& ticket, const std::string& ip) {

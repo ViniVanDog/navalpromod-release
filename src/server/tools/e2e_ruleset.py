@@ -84,7 +84,7 @@ name = Ruleset E2E
 port = {port}
 bind = 127.0.0.1
 ruleset = {ruleset}
-max_players = 6
+max_players = 10
 allow_preview = on
 maps = santos@coastal
 {extra}
@@ -127,7 +127,7 @@ class Player:
     def __init__(self, lobby, name, team=None, **join):
         Player.count += 1
         self.lobby, self.name, self.ip = lobby, name, f'127.0.9.{Player.count}'
-        body = dict(protocol=3, name=name, flag=0, key=f'ruleset-e2e-{name.lower()}-key-000', **join)
+        body = dict(protocol=4, name=name, flag=0, key=f'ruleset-e2e-{name.lower()}-key-000', **join)
         status, reply, _ = lobby.request('POST', '/promod/join', body, ip=self.ip)
         if status != 200:
             raise Failure(f'{name} could not join: {status} {reply}')
@@ -152,7 +152,7 @@ class Player:
 
 def join_status(lobby, **body):
     Player.count += 1
-    sent = dict(dict(protocol=3, name='Probe', flag=0, key=f'ruleset-e2e-probe{Player.count:04d}-key'), **body)
+    sent = dict(dict(protocol=4, name='Probe', flag=0, key=f'ruleset-e2e-probe{Player.count:04d}-key'), **body)
     status, reply, _ = lobby.request('POST', '/promod/join', sent, ip=f'127.0.8.{Player.count}')
     return status, reply
 
@@ -194,6 +194,7 @@ def start_refusals(temp: Path):
     for name, extra, tail, ruleset, wanted in (
             ('min_per_team', 'min_per_team = 1', '', 'public', 'moved to the ruleset'),
             ('[battle]', '', '[battle]\ncannon_flight_scale = 1.0', 'public', 'moved to the ruleset'),
+            ('too few places', 'max_players = 6', '', 'match', 'can never fill two teams'),
             ('unknown ruleset', '', '', 'nope', 'found: match, public')):
         folder = temp / f'refused-{len(name)}'
         refused_at_start(folder, write_config(folder, PORT, ruleset, extra=extra, tail=tail), wanted, name)
@@ -213,9 +214,11 @@ def shipped_match(temp: Path):
         build = game_build()
         expect(len(build) == 64 and info['gameBuild'] == build,
                'match: the game build of ' + ('gamedata.pak' if FROM_PACK else 'gamedata/BUILD'))
-        expect(info['protocol'] == 3, 'protocol 3')
-        status, reply = join_status(lobby, protocol=1)
-        expect(status == 403 and reply['code'] == 'protocol', 'a protocol 1 client is refused')
+        expect(info['protocol'] == 4, 'protocol 4')
+        for older in (1, 3):  # 3: 0.1.1
+            status, reply = join_status(lobby, protocol=older)
+            expect(status == 403 and reply['code'] == 'protocol' and reply.get('errorId') == 'other_protocol',
+                   f'a protocol {older} client is refused and told to update')
         other = 'f' * 64 if build != 'f' * 64 else 'e' * 64
         status, reply = join_status(lobby, gameBuild=other)
         expect(status == 403 and reply['code'] == 'build' and build[:12] in reply['error'],

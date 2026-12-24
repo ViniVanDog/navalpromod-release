@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
+using NavalAction.Client.Battle;
 using NavalAction.Client.Battle.Bootstrap;
 using UnityEngine;
 
@@ -183,6 +184,15 @@ namespace Promod.Client
             ClientApplicationStateManager.NoneStateParams parameters = new ClientApplicationStateManager.NoneStateParams();
             manager.ForceSetState(ClientApplicationStateManager.EClientState.None, parameters);
         }
+
+        // The game's "connection lost" window: is it up; and away with it.
+        private static readonly FieldInfo ConnectionLost =
+            typeof(BattleClient).GetField(HiddenMembers.Name(HiddenMembers.ConnectionLost), BindingFlags.Instance | BindingFlags.NonPublic);
+        internal static bool ConnectionLostShown()
+        {
+            return ConnectionLost != null && BattleClient.Instance != null && (bool)ConnectionLost.GetValue(BattleClient.Instance);
+        }
+        internal static void HideConnectionLost() { ConnectionLost.SetValue(BattleClient.Instance, false); }
 
         internal static bool InBattle()
         {

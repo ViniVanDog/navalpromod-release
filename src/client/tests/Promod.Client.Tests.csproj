@@ -35,6 +35,7 @@
     <Compile Include="../loader/BrowserRules.cs" Link="loader/BrowserRules.cs" />
     <Compile Include="../loader/Lang.cs" Link="loader/Lang.cs" />
     <Compile Include="../loader/LocalGame.cs" Link="loader/LocalGame.cs" />
+    <Compile Include="../loader/LocalRules.cs" Link="loader/LocalRules.cs" />
     <Compile Include="../loader/LanDiscovery.cs" Link="loader/LanDiscovery.cs" />
     <Compile Include="../loader/SettingsRules.cs" Link="loader/SettingsRules.cs" />
     <Compile Include="../loader/LanguageChoice.cs" Link="loader/LanguageChoice.cs" />

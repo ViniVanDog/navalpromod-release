@@ -56,9 +56,12 @@ struct ClassPolicy {
     long long max_perks() const;
     std::optional<long long> perk_level() const;
     std::string rejection(const std::string& kind, long long item_id) const;
+    std::string class_rejection(const std::string& kind, long long item_id) const;  // by Promod's rules alone
     // A rejection's words as the client's text (empty id for others).
     static ClientText rejection_text(const std::string& why);
     bool allows(const std::string& kind, long long item_id) const { return rejection(kind, item_id).empty(); }
+    // Turned off by the host. Off after the cuts: what it outclassed stays out too.
+    bool off(const std::string& kind, long long item_id) const;
     std::vector<const Template*> narrow(const std::string& kind, const std::vector<const Template*>& items) const;
     // perks: the JSON list a player sent.
     std::optional<std::string> perk_conflict(const Economy& economy, const json& perks) const;

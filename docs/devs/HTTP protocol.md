@@ -42,9 +42,9 @@ browser greys the server out. Either side unknown (`""`): no check.
 Public, no session. The browser's ping and the master's reachability check.
 
 ```json
-{"protocol": 3, "version": "0.1.1", "name": "My Promod server", "motd": "",
+{"protocol": 4, "version": "0.1.2", "name": "My Promod server", "motd": "",
  "region": "BR", "port": 27960, "players": 3, "maxPlayers": 16, "seated": [2, 1],
- "password": false, "verifiedSteam": false, "minPerTeam": 5,
+ "password": false, "verifiedSteam": false, "minPerTeam": 5, "teamSize": 5,
  "roundMinutes": 15.0, "readyUp": true,
  "ruleset": {"id": "match", "label": "Match 5v5", "hash": "<sha256>",
              "modified": false, "changed": []},
@@ -65,6 +65,7 @@ Public, no session. The browser's ping and the master's reachability check.
   [Master server protocol](Master%20server%20protocol.md)).
 - `minPerTeam`, `roundMinutes`, `readyUp`, `sailingModel`: the ruleset's
   format and sailing model, for the browser.
+- `teamSize`: ships per team in this round's set (from 0.1.2; 5 without it).
 - `tlsPort`: only when the host set `tls_port`: the same lobby over TLS on
   that TCP port. The client learns it from a plain answer, tries
   `https://host:tlsPort` for every later request (plain HTTP again only
@@ -81,14 +82,19 @@ Public, no session. The browser's ping and the master's reachability check.
 ## `POST /promod/join`
 
 ```json
-{"protocol": 3, "name": "Nickname", "flag": 0, "key": "<16-64 chars [A-Za-z0-9_-]>",
+{"protocol": 4, "name": "Nickname", "flag": 0, "key": "<16-64 chars [A-Za-z0-9_-]>",
  "gameBuild": "<sha256>", "password": "", "steamId": "7656…", "steamTicket": "<hex>",
  "profile": {"perShip": true,
              "fittings": {"<preset>": {"wood": "<build>", "cannons": […], "modules": […], "books": […], "perks": […]}},
              "sets": {"<battle set>": {"perks": [<perk id>, …], "books": [<book id>, …]}}}}
 ```
 
+- `protocol`: 4 from 0.1.2 on. Any other gets `code: protocol`
+  (`errorId: other_protocol`), so 0.1.1 and 0.1.2 don't play together.
 - `gameBuild`: optional; the client's game build (above).
+- `battleSizes`: `true` from 0.1.2 on: this client shows teams of any size,
+  the same ship twice and free pick. Without it, a server whose ruleset uses
+  any of them answers `code: protocol` (`errorId: battle_size_update`).
 - `name`: 1–24 characters after cleaning; a name already on the server gets `#2`, `#3`, ….
 - `flag`: 0 is the team's flag; otherwise `nation*1000 + flagId`, at most 99 999
   (the game's own `FlagsData`).
@@ -145,7 +151,7 @@ Reply:
 
 ```json
 {"ok": true, "token": "<session>", "name": "Nickname", "flag": 0,
- "account": "key:…", "protocol": 3, "arenaPack": "<sha256>", "info": { …/promod/info… }}
+ "account": "key:…", "protocol": 4, "arenaPack": "<sha256>", "info": { …/promod/info… }}
 ```
 
 ## `POST /promod/call`
@@ -210,13 +216,28 @@ Lobby state, main fields:
   Teams sail under no nation: `teamNations` is `[0, 0]` and each `nation`
   is 0 (the game's Neutral), whatever the map.
 - `seat`, `ownSlot`, `watching`, `inBattle`, `name`, `flag`, `xp`, `career`.
+- `sitsOut` (0.1.2): `true` for a seated player this round has no ship for (the
+  last set had bigger teams); absent otherwise. They see the draft as a
+  spectator does, and `ban`, `pick`, `claim` and `ready` are refused.
 - `draft`: the draft as this player may see it (`null` outside the draft).
   With hidden bans (`format.hiddenBans`), while they run, `teams[t].nomination` is shown to team
   `t` only (spectators see none); once both teams have nominated, to all.
   Two different nominations that together leave no legal draft keep one,
   drawn at random. `teams[t].woods`: each claimed hull's wood, for everyone.
+  `teams[t].captains` and `teams[t].pickWoods` (0.1.2) list who sails each
+  entry of `picks` and their wood, in the same order, null for nobody yet: a
+  team may bring a ship twice, which `claims` and `woods` (by ship) can't
+  show. `teamSize`, `copiesPerShip` and `pickMode` (`draft` or `free`) say
+  how this round drafts; in free pick `youPick` is true until the player has
+  a ship, and `pick` again changes it.
+- `teamSize`: ships per team this round.
 - `slots`: the battle's rows (ship, captain, wood, alive, damage) once it runs.
   `commander` on a bot's row: the sunk captain who steers it now.
+- `careers` (0.1.2): only when the call has a `careers` field; names the
+  `career`s of the `slots`. A client sends back the last one it was given (an
+  empty text at first), and while it still holds the current ones the rows
+  come without `career`. They are most of a big battle's state and change
+  about once a round. A call without the field gets them every time.
 - `secondsLeft`, `lastExtension`, `sinkCount`, `timerRule`, `engageLeft`.
 - `roundResult`: the last round's scoreboard during the intermission, with
   the wood each ship sailed.

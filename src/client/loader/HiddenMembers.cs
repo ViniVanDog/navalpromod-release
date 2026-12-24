@@ -10,6 +10,7 @@ namespace Promod.Client
         internal const string PlayerName = "NavalAction.Client.Battle.Bootstrap.ClientApplicationStateManager::currentPlayerName";
         internal const string Permissions = "NavalAction.Client.Battle.Bootstrap.ClientApplicationStateManager::currentPermissionStrings";
         internal const string IsAdmin = "NavalAction.Client.Battle.Bootstrap.ClientApplicationStateManager::isAdmin";
+        internal const string ConnectionLost = "NavalAction.Client.Battle.BattleClient::bShowDisconnectedMessage";
         internal const string ChatRooms = "JabberManagerClient::mucRoomManager";
         internal const string ChatSceneChanged = "ChatControl::OnSceneChanged";
         internal const string ChatCreateTab = "ChatControl::CreatePrivateChannelTab";

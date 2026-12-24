@@ -1,0 +1,28 @@
+{
+  "bans": [
+    {
+      "key": "03eac6cd056d7d161093ee9cf10f0b83",
+      "reason": "griefing",
+      "until": null,
+      "at": 1798103779
+    },
+    {
+      "ip": "127.0.0.4",
+      "reason": "griefing",
+      "until": null,
+      "at": 1798103779
+    },
+    {
+      "ip": "127.0.0.66",
+      "reason": "scanner",
+      "until": 2158103779.6173315,
+      "at": 1798103779
+    },
+    {
+      "ip": "127.0.0.67",
+      "reason": "ran out",
+      "until": 1000000000,
+      "at": 999000000
+    }
+  ]
+}

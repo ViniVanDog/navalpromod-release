@@ -15,7 +15,8 @@ namespace Promod.Client
     // (art/) are Promod's own, none of them the game's.
     internal sealed class PromodTeamPick
     {
-        internal const int Seats = 5;
+        // As many rows as fill the card; a bigger team scrolls.
+        private const int Filling = 8;
         private static readonly Dictionary<string, Sprite> pictures = new Dictionary<string, Sprite>();
 
         private sealed class Side
@@ -78,13 +79,14 @@ namespace Promod.Client
         {
             List<int> free = Rules.BotsForNewcomer(state);
             hint.text = free.Count > 0 ? Lang.T("lobby.round_take_a_bot") : note;
+            int seats = Rules.TeamSize(state);
             bool fighting = state.Value<string>("phase") == "active" || state.Value<string>("phase") == "loading";
             for (int team = 0; team < 2; team++)
             {
                 Side side = sides[team]; JToken summary = state["teams"][team];
                 List<string> captains = summary["captains"] == null ? new List<string>() : summary["captains"].Select(c => (string)c).ToList();
                 int seated = Math.Max(captains.Count, summary.Value<int?>("seated") ?? 0);
-                side.Count.text = seated == 1 ? Lang.T("lobby.seated_captain", seated, Seats) : Lang.T("lobby.seated_captains", seated, Seats);
+                side.Count.text = seated == 1 ? Lang.T("lobby.seated_captain", seated, seats) : Lang.T("lobby.seated_captains", seated, seats);
                 // During a round: who fights in what; else the seats.
                 var lines = new List<KeyValuePair<string, string>>();
                 var bots = new List<int>();   // the slot to take over on that line, or -1
@@ -97,12 +99,16 @@ namespace Promod.Client
                 bool slots = lines.Count > 0;
                 if (!slots) lines.AddRange(captains.Select(c => new KeyValuePair<string, string>(c, "")));
                 side.Strength.text = slots ? Lang.T("lobby.ships_afloat_in_this_round", summary.Value<int>("alive")) : Lang.T("lobby.captains_title");
-                string key = string.Join("|", lines.Select(l => l.Key + "\t" + l.Value).ToArray()) + string.Join(",", bots.Select(b => b.ToString()).ToArray());
+                string key = seats + "|" + string.Join("|", lines.Select(l => l.Key + "\t" + l.Value).ToArray()) + string.Join(",", bots.Select(b => b.ToString()).ToArray());
                 if (key == side.Shown) continue;
                 side.Shown = key; Clear(side.List); takes.RemoveAll(b => b == null);
-                for (int i = 0; i < Math.Max(Seats, lines.Count) && (i < lines.Count || !slots); i++)
+                int rows = slots ? lines.Count : Math.Max(seats, lines.Count);
+                RectTransform list = side.List;
+                if (rows > Filling) { list = Scroll(side.List, "Scroll"); VBox(list, 4, 0); ScrollBar(list); }
+                for (int i = 0; i < rows; i++)
                 {
-                    RectTransform line = Seat(side.List, i, i < lines.Count ? lines[i].Key : null, i < lines.Count ? lines[i].Value : "");
+                    RectTransform line = Seat(list, i, i < lines.Count ? lines[i].Key : null, i < lines.Count ? lines[i].Value : "");
+                    if (rows > Filling) UiKit.Height(line, 40);
                     if (i >= bots.Count || bots[i] < 0) continue;
                     int slot = bots[i];
                     Button button = ButtonAt(line, Lang.T("lobby.take_over"), delegate { take(slot); }, Blue, 28); UiKit.Width(button.transform, 190);

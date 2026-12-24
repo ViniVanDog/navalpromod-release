@@ -35,7 +35,7 @@ ID = re.compile(r'[a-z0-9_-]{1,32}')
 # section -> key -> (kind, low, high, low exclusive); the battle listener's
 # own limits, so a ruleset it would refuse never gets this far.
 SCHEMA = {
-    'format': {'minPerTeam': ('int', 1, 5, False), 'readyUp': ('bool',),
+    'format': {'minPerTeam': ('int', 1, 25, False), 'readyUp': ('bool',),
                'roundMinutes': ('float', 1, 60, False), 'intermission': ('float', 3, 300, False)},
     'sailing': {'model': ('model',), 'heelScale': ('float', 0, 10, True),
                 'sailRateScale': ('float', 0, 10, True)},

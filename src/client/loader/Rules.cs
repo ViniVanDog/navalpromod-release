@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -38,6 +39,12 @@ namespace Promod.Client
             return fromGameMenu ? LeaveAction.LeaveServer : LeaveAction.BackToLobby;
         }
 
+        // The battle server closes the last round's connections when the next round
+        // is ready. The game takes that for a lost connection: its window says 60 s to
+        // a kick, and it leaves after 10 s. Not lost: the round is over (no phase but
+        // "active" is a battle), or the next battle is already offered.
+        internal static bool RoundOver(string phase, bool nextOffered) { return nextOffered || phase != null && phase != "active"; }
+
         // In a battle: the server counts the captain in one and this game has it on screen.
         internal static bool InBattle(bool server, bool game) { return server && game; }
 
@@ -47,6 +54,132 @@ namespace Promod.Client
         {
             return !seated && !(captain && phase == "active");
         }
+
+        internal const int StandardTeam = 5, LargestTeam = 25;
+
+        // Ships per team, from a lobby state or a server's info; 5 on a server from before 0.1.2.
+        internal static int TeamSize(JObject from)
+        {
+            JValue size = from == null ? null : from["teamSize"] as JValue;
+            if (size == null || size.Type != JTokenType.Integer) return StandardTeam;
+            long given;
+            try { given = (long)size; } catch (OverflowException) { return StandardTeam; }
+            return given < 1 || given > LargestTeam ? StandardTeam : (int)given;
+        }
+
+        // "PROMOD 5v5": the size of the battle, however many are seated; some may sit it out.
+        internal static string Title(JObject state)
+        {
+            int size = TeamSize(state);
+            return "PROMOD " + size + "v" + size;
+        }
+
+        // Who sails the team's pick at this place, null for nobody yet. A team may
+        // bring a ship twice, so it goes by place; an older server lists them by ship.
+        internal static string CaptainOf(JToken side, int place)
+        {
+            var captains = side["captains"] as JArray;
+            if (captains != null) return place < captains.Count ? (string)captains[place] : null;
+            var picks = side["picks"] as JArray; var claims = side["claims"] as JObject;
+            return picks == null || claims == null || place >= picks.Count ? null : claims.Value<string>((string)picks[place]);
+        }
+
+        // The wood of the pick at this place, as CaptainOf.
+        internal static string WoodOf(JToken side, int place)
+        {
+            var woods = side["pickWoods"] as JArray;
+            if (woods != null) return place < woods.Count ? (string)woods[place] : null;
+            var picks = side["picks"] as JArray; var byShip = side["woods"] as JObject;
+            return picks == null || byShip == null || place >= picks.Count ? null : byShip.Value<string>((string)picks[place]);
+        }
+
+        // Whether nobody sails one of the team's ships of this kind yet.
+        internal static bool HullFree(JToken side, string hull)
+        {
+            var picks = side["picks"] as JArray;
+            for (int i = 0; picks != null && i < picks.Count; i++)
+                if ((string)picks[i] == hull && CaptainOf(side, i) == null) return true;
+            return false;
+        }
+
+        // The draft the team lists show. While the ships load the server has
+        // sent neither: the lists keep the draft just finished (kept), not empty seats.
+        internal static JObject ShownDraft(JObject state, ref JObject kept)
+        {
+            string phase = state.Value<string>("phase");
+            JObject draft = state["draft"] as JObject;
+            JArray slots = state["slots"] as JArray;
+            if (phase == "active") { kept = null; return null; }
+            if (draft != null) return kept = draft;
+            if (phase != "loading" || slots != null && slots.Count > 0) kept = null;
+            return kept;
+        }
+
+        // Whose turn it is: only while a team picks one ship after another, or its captains take theirs.
+        internal static bool ShowsTurn(JObject draft, JToken side, string phase)
+        {
+            return !FreePick(draft) && (phase == "draft-picks" || !string.IsNullOrEmpty(side.Value<string>("claimant")));
+        }
+
+        // Who a team waits for: several pick at once in a big one. Empty: the AI.
+        internal static List<string> OnTurn(JToken side)
+        {
+            string taking = side.Value<string>("claimant");
+            if (!string.IsNullOrEmpty(taking)) return new List<string> { taking };
+            var turns = side["pickers"] as JArray;
+            if (turns != null) return turns.Select(who => (string)who).ToList();
+            string picker = side.Value<string>("picker");   // a server before several picked at once
+            return string.IsNullOrEmpty(picker) ? new List<string>() : new List<string> { picker };
+        }
+
+        // Picks in the player's team before their own turn: 0 it is theirs, -1 they have none to wait for.
+        internal static int PicksBefore(JObject draft)
+        {
+            JToken before = draft == null ? null : draft["picksBefore"];
+            return before == null || before.Type == JTokenType.Null ? -1 : (int)before;
+        }
+
+        // "You pick next, in 0:20 at most": the text and its values, null when there is no turn to wait for.
+        internal static string WaitText(JObject draft)
+        {
+            int before = PicksBefore(draft);
+            if (before == 0 && !draft.Value<bool>("youPick")) return Lang.T("lobby.pick_first");
+            if (before < 1) return null;
+            JToken wait = draft["pickWait"];
+            if (wait == null || wait.Type == JTokenType.Null)
+                return before == 1 ? Lang.T("lobby.pick_next") : Lang.T("lobby.pick_after", before);
+            string time = Clock((double)wait);
+            return before == 1 ? Lang.T("lobby.pick_next_in", time) : Lang.T("lobby.pick_after_in", before, time);
+        }
+
+        // The last round's scoreboard makes way for the next one. Not only for its
+        // draft: a short one can pass between two polls, or while the game stood still.
+        internal static bool NextRoundBegun(string phase)
+        {
+            return phase != null && (phase.StartsWith("draft", StringComparison.Ordinal) || phase == "loadout" || phase == "loading" || phase == "active");
+        }
+
+        // Seated, but this round has fewer ships than captains (0.1.2): they sail in a later one.
+        internal static bool SitsOut(JObject state)
+        {
+            JValue sits = state == null ? null : state["sitsOut"] as JValue;
+            return sits != null && sits.Type == JTokenType.Boolean && (bool)sits;
+        }
+
+        // What a slot's card shows, for telling whether it must be made again. Not
+        // the idle countdown, which moves with every poll and is on no card.
+        internal static string CardKey(JToken row)
+        {
+            JObject slot = row as JObject;
+            if (slot == null) return "";
+            var text = new StringBuilder();
+            // By name: a career put back by SlotCareers comes last in its row.
+            foreach (JProperty field in slot.Properties().OrderBy(each => each.Name, StringComparer.Ordinal))
+                if (field.Name != "engageLeft") text.Append(field.Name).Append('=').Append(field.Value.ToString(Newtonsoft.Json.Formatting.None)).Append(',');
+            return text.ToString();
+        }
+
+        internal static bool FreePick(JObject draft) { return draft != null && draft.Value<string>("pickMode") == "free"; }
 
         // The slots a player with no ship in the round under way may take over: the
         // living bots of a team with room, the players staying within one of each

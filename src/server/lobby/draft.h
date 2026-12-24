@@ -1,5 +1,5 @@
-// 2/2/1 draft feasibility (draft.py) and the round's bans, picks and claims
-// (drafting.py). validate_team (fittings checked against a picked team) is
+// Draft feasibility (draft.py, there for the standard 2/2/1 teams only) and the
+// round's bans, picks and claims (drafting.py). validate_team (fittings checked against a picked team) is
 // not ported: the live lobby never calls it.
 #pragma once
 
@@ -27,47 +27,66 @@ Br br_value(const json& value);
 struct DraftResult {
     bool feasible;
     std::string reason;
-    std::vector<std::vector<std::string>> witnesses;
 };
 
-class Bits {
-public:
-    explicit Bits(std::size_t size = 0, bool on = false);
-    void set(std::size_t index) { words_[index / 64] |= 1ULL << (index % 64); }
-    Bits& operator&=(const Bits& other);
-    Bits& and_not(const Bits& other);
-    bool any() const;
-    long long count() const;  // bits set
-    bool intersects(const Bits& other) const;
-    long long lowest() const;  // -1 when empty
-private:
-    std::vector<std::uint64_t> words_;
-    std::size_t size_ = 0;
-};
+constexpr long long kTeamSize = 5;       // the standard format's
+constexpr long long kMaxTeamSize = 25;   // the battle server's kMaxShipsPerTeam
 
+// Which teams the rules allow. Teams are counted by their BR total, never
+// listed: a 13-ship team has millions.
 class DraftValidator {
 public:
     using Picks = std::array<std::vector<std::string>, 2>;
+    // slotsByRate: the ships a team brings of each rate; or anyRate: a team of
+    // that many ships of any rate. copiesPerShip: how often a team may bring
+    // the same ship (default 1).
     DraftValidator(const json& profile, const std::string& mode = "at-or-below");
 
     std::string mode;
     Br cap;
     long long floor = 0;  // micros: the least a team may total (cap - brSpread; the cap itself when exact)
-    std::vector<std::pair<std::string, long long>> quotas;  // rate -> count, by rate
+    long long copies = 1;
+    long long ban_rounds = 1000;  // the most that leave a legal team, whichever ships are banned (set_validator)
+    std::vector<std::pair<std::string, long long>> quotas;  // rate -> count, by rate; empty with anyRate
     std::map<std::string, json> ships;                      // preset -> ship
-    std::vector<std::vector<std::string>> lineups;
 
     DraftResult completion(const Picks& picks = {}, const std::vector<std::string>& bans = {}) const;
     std::vector<std::string> legal_picks(int team, const Picks& picks = {}, const std::vector<std::string>& bans = {}) const;
     DraftResult validate_bans(const std::vector<std::string>& nominations, const Picks& picks = {}) const;
     long long team_size() const;
-    // How many lineups none of these hulls is in (unknown ids are in none).
+    std::string shape() const;  // "2/2/1"
+    // How many legal teams hold these picks and none of these bans (at most 2^53).
+    long long lineups(const std::vector<std::string>& picks = {}, const std::vector<std::string>& bans = {}) const;
+    // How many hold none of these hulls (unknown ids are in none).
     long long lineups_without(const std::vector<std::string>& hulls) const;
+    // The share of ships two legal teams drawn at random have in common (one copy per ship).
+    double sameness(const std::vector<std::string>& bans = {}) const;
+    // How many teams total each BR, whatever the cap: units of unit() micros.
+    std::vector<double> totals() const;
+    long long unit() const { return unit_; }
+    // The least and the most BR (micros) a full team can total, whatever the cap; 0, 0: not enough ships.
+    std::pair<long long, long long> br_range() const;
 
 private:
-    std::map<std::string, Bits> containing_;
-    Bits remaining(const std::vector<std::string>& picks, const std::vector<std::string>& bans) const;
-    std::array<Bits, 2> state(const Picks& picks, const std::vector<std::string>& bans) const;
+    struct Group {
+        std::vector<std::string> ships;  // sorted
+        long long count;
+    };
+    struct Member {
+        std::size_t group;
+        long long br;  // in units
+    };
+    struct Left {  // what a team may still take
+        std::map<std::string, long long> copies;
+        std::vector<long long> need;  // by group
+        long long cap = 0, floor = 0;
+    };
+    std::vector<Group> groups_;
+    std::map<std::string, Member> members_;
+    long long unit_ = 1, cap_ = 0, floor_ = 0;  // unit_: micros that divide every BR
+    Left remaining(const std::vector<std::string>& picks, const std::vector<std::string>& bans) const;
+    std::array<Left, 2> state(const Picks& picks, const std::vector<std::string>& bans) const;
+    bool feasible(const Left& left) const;
     void check_ids(const std::vector<std::string>& ids) const;
 };
 
@@ -75,11 +94,40 @@ private:
 // (excludedPresets) or of this one (the set's own excludedPresets).
 bool excluded_preset(const json& rules, const std::string& set, const std::string& preset);
 
+// A rate's place among the set's three: 0 largest, 1 middle, 2 smallest
+// (guns, item slots and bans go by it). A rate a host added takes the
+// nearest: 4th rates in Line count as its smallest.
+std::size_t place_index(const json& spec, long long rate);
+
+// A host's own battle size with no teamCap of its own: "autoCap" in the
+// spec. The limits then sit where the set's own do among its 2/2/1 teams: the
+// same share of teams is too strong, and too weak. A free pick keeps the
+// middle 80%; a team under five ships has no limits.
+struct BrLimits {
+    long long cap = 0, floor = 0;  // micros
+};
+BrLimits fitting_limits(const json& rules, const std::string& name, const json& pools, const DraftValidator& unlimited);
+
 json load_rules(const std::optional<fs::path>& path = std::nullopt);
 // A validator over pool (dicts with preset/name/rate/br/templateId).
 std::shared_ptr<DraftValidator> set_validator(const json& rules, const std::string& name, const json& pool);
+
+// The set with that many ships a team (format.autoGrow), from the host's own
+// set: more ships of the rates it has, its limits worked out for the size.
+json grown_set(const json& spec, const std::string& name, long long size);
+// The hulls the set's rules let a team ban; throws when there is none.
+std::set<std::string> bannable_hulls(const DraftValidator& validator, const json& rules, const std::optional<std::string>& mode);
+// How much of a choice a set's draft leaves after its bans (a sample of
+// them): the ships two teams have in common, and the ban rounds that leave
+// no legal team. Today's Line has about 0.70 and 0.21.
+struct DraftStrength {
+    double sameness = 0, blocked = 0;
+};
+DraftStrength draft_strength(const DraftValidator& validator, const json& rules, const std::string& mode);
 json ban_preview(const DraftValidator& validator, const std::array<std::string, 2>& nominations,
                  const std::vector<std::string>& prior = {});
+
+constexpr double kFreePickSeconds = 60;
 
 using Seats = std::map<std::string, int>;  // account -> team
 
@@ -90,7 +138,13 @@ public:
 
     std::shared_ptr<const DraftValidator> validator;
     long long team_size;
-    std::array<double, 2> pick_deadline{0, 0};
+    bool free_pick = false;  // no bans or turns: every captain picks until all have or the time is up
+    // Captains of a team who pick at the same time, one for every five of its
+    // ships (rounded up): a big team's picks take no longer than five turns.
+    long long at_once = 1;
+    double free_deadline = 0;                // free pick: the end of it
+    std::map<std::string, double> pick_by;   // the captains whose turn it is -> its end
+    std::set<std::string> turned;            // those who had theirs
     long long ban_rounds = 0, ban_round = 0;
     std::set<std::string> bannable;
     json seconds;
@@ -116,18 +170,28 @@ public:
 
     bool picking(std::optional<int> team) const;
     long long pick_limit() const;  // picks each team makes before the next ban round
-    double seconds_left(double now, std::optional<int> team = std::nullopt) const;
+    double seconds_left(double now, std::optional<int> team = std::nullopt, const std::string& account = "") const;
     // With hidden bans, a captain's options and checks never depend on the
     // other team's pending nomination (only the AI, on the server, sees it).
     std::vector<std::string> ban_options(int team, bool blind = true) const;
     std::string ai_ban(int team);
     void nominate(int team, const std::string& account, const std::string& hull, double now);
     std::vector<std::string> legal(int team) const;
-    std::optional<std::string> picker(int team) const;
+    std::optional<std::string> picker(int team) const;  // the first of them
+    std::vector<std::string> pickers(int team) const;   // whose turn it is
+    // How many of the team pick before it is that captain's turn (0: it is, or will be
+    // once the bans are over),
+    // and when it comes at the latest. None once they picked, in a free pick,
+    // or (the time) with a ban round still to come between the picks.
+    std::optional<long long> picks_before(int team, const std::string& account) const;
+    std::optional<double> pick_wait(int team, const std::string& account, double now) const;
     std::string ai_pick(int team);
     void pick(int team, const std::string& account, const std::string& hull, double now);
     void claim(int team, const std::string& account, const std::string& hull, double now);
     std::vector<std::string> free_hulls(int team) const;
+    // Beside the team's picks: the captain of each, none for the AI's.
+    // present: only those still seated there.
+    std::vector<std::optional<std::string>> captains(int team, const std::optional<Seats>& present = std::nullopt) const;
     void release(const std::string& account);
     void mark_ready(const std::string& account);
     void tick(double now, const std::optional<Seats>& present = std::nullopt);
@@ -141,7 +205,7 @@ private:
     using ImpactKey = std::tuple<const DraftValidator*, std::array<std::optional<std::string>, 2>, std::vector<std::string>>;
     using LegalKey = std::tuple<const DraftValidator*, int, std::array<std::vector<std::string>, 2>, std::vector<std::string>>;
     mutable std::optional<std::pair<ImpactKey, json>> impact_;
-    mutable std::map<int, std::pair<LegalKey, std::vector<std::string>>> legal_;
+    mutable std::map<LegalKey, std::vector<std::string>> legal_;
     // The banner's banOptions, polled every second or so while they choose
     // (a feasibility check per bannable hull): by what ban_options() reads.
     using BanKey = std::tuple<const DraftValidator*, int, std::set<std::string>, bool, std::optional<std::string>,
@@ -150,10 +214,13 @@ private:
     mutable long long ban_option_builds_ = 0;
     bool ban_feasible(int team, const std::string& hull, bool blind) const;
     void settle_bans();
+    DraftValidator::Picks picks_without(const std::string& account) const;  // free pick: the ship they may change
+    void take_back(const std::string& account);  // free pick: their ship out of the picks
     void do_pick(int team, const std::string& hull, double now, bool ai, const std::optional<std::string>& captain);
     void do_claim(int team, const std::string& account, const std::string& hull, double now);
     void run_claims(double now, const Seats& present);
     double phase_seconds(const char* key) const;
+    void open_turns(int team, double now);  // starts the clock of each captain whose turn begins
 };
 
 }  // namespace promod

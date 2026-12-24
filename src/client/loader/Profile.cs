@@ -15,8 +15,10 @@ namespace Promod.Client
     // officer perks, edited in the browser's Loadouts before joining. They are the
     // player's own: sent to each server joined, which checks them against its
     // rules on use (what a ship cannot take there is left off, and the server
-    // says why). A server never writes here: only what the player changes in
-    // the lobby of a server with unmodified rules is kept (Learn).
+    // says why). A server never writes here: what the player changes in a
+    // lobby, and nothing else a server answers, is kept (Learn): in their own
+    // loadouts when the server's rules are unmodified, otherwise in that
+    // server's own ("servers", PlaceId).
     //
     // The client key identifies the player on servers that do not check
     // Steam. It never leaves the PC: each server joined gets a key made from
@@ -24,8 +26,8 @@ namespace Promod.Client
     // random. A key saved by a client older than per-server keys (no
     // "keyScheme" 2 in profile.json) is replaced once by a
     // random one and kept only as "retiredKey". That costs no career: those
-    // servers knew the player by the old key itself, and protocol 3 servers
-    // never saw it. Deleting the "key" line makes a new one at the next start:
+    // servers knew the player by the old key itself, and servers from
+    // protocol 3 on never saw it. Deleting the "key" line makes a new one at the next start:
     // every server then sees a new player. Nothing in the game does that.
     internal sealed class Profile
     {
@@ -52,6 +54,11 @@ namespace Promod.Client
         // Set -> {perks, books}: the legacy per-set loadout. Still sent to
         // older servers; no longer edited.
         public JObject Sets = new JObject();
+        // Servers with their own rules: PlaceId -> {preset: fitting}, only the ships the
+        // player changed there; the one changed last comes last. The other ships sail
+        // there with the player's own loadouts.
+        public JObject Places = new JObject();
+        public const int MaxPlaces = 50;
         public TlsBook Tls = new TlsBook();        // servers' TLS ports and key pins (Tls.cs)
 
         // The official battle sets, in the rotation's order (official_loadouts.json).
@@ -95,6 +102,7 @@ namespace Promod.Client
                     profile.Favourites = Strings(data["favourites"]);
                     profile.History = Strings(data["history"]);
                     profile.Fittings = CleanFittings(data["fittings"] as JObject);
+                    profile.Places = CleanPlaces(data["servers"] as JObject);
                     profile.Tls = TlsBook.Parse(data["tls"]);
                     profile.Sets = data["sets"] is JObject ? CleanSets((JObject)data["sets"]) : CleanSets(OlderSets(data, profile.Fittings));
                     JValue perShip = data["perShip"] as JValue;
@@ -186,6 +194,7 @@ namespace Promod.Client
                     foreach (JProperty field in data.Properties()) field.WriteTo(writer);
                     writer.WritePropertyName("fittings"); Fittings.WriteTo(writer);
                     writer.WritePropertyName("sets"); Sets.WriteTo(writer);
+                    writer.WritePropertyName("servers"); Places.WriteTo(writer);
                     writer.WritePropertyName("tls"); Tls.ToJson().WriteTo(writer);
                     writer.WriteEndObject();
                 }
@@ -198,12 +207,28 @@ namespace Promod.Client
             catch (Exception exception) { Log.Error("profile save", exception); }
         }
 
-        // The loadouts sent with a join.
-        public JObject Loadouts()
+        // The name a server with its own rules has in Places: its address as dialled, always with
+        // the port. The player's own Offline / LAN game is one place whatever its port; null: no address.
+        public static string PlaceId(string address, int defaultPort, bool own)
         {
+            string host;
+            int port;
+            if (own) return OwnGame;
+            if (!Rules.Address(address, defaultPort, out host, out port)) return null;
+            return (host.IndexOf(':') >= 0 ? "[" + host + "]" : host).ToLowerInvariant() + ":" + port.ToString(CultureInfo.InvariantCulture);
+        }
+        public const string OwnGame = "own game";
+
+        // The loadouts sent with a join. At a place (PlaceId) the ships changed there go as they were left there.
+        public JObject Loadouts(string place = null)
+        {
+            JObject fittings = (JObject)Fittings.DeepClone(), there = place != null ? Places[place] as JObject : null;
+            if (there != null)
+                foreach (JProperty ship in there.Properties())
+                    if (fittings[ship.Name] != null || fittings.Count < MaxFittings) fittings[ship.Name] = ship.Value.DeepClone();
             foreach (string set in OfficialSets) Set(set);   // an older server gives a set left out the first books it finds
             // Copies: the join's body must not change with a loadout edited while it is sent.
-            return new JObject(new JProperty("perShip", true), new JProperty("fittings", Fittings.DeepClone()), new JProperty("sets", Sets.DeepClone()));
+            return new JObject(new JProperty("perShip", true), new JProperty("fittings", fittings), new JProperty("sets", Sets.DeepClone()));
         }
 
         // One ship's modules, books or perks ("modules", "books", "perks").
@@ -307,20 +332,25 @@ namespace Promod.Client
         // for one ship in one set, before and after. Only the slots that
         // differ are taken, so what that server leaves off a ship is not lost,
         // and only ids are read from it. False: nothing to learn; true: learnt, for the caller to save.
-        public bool Learn(JObject before, JObject after)
+        // asked: the call "after" answers. Only what it asked for is taken, so a server can't change
+        // a loadout by itself: a poll, a look at a ship or another ship's answer teaches nothing.
+        public bool Learn(JObject before, JObject after, JObject asked)
         {
-            if (before == null || after == null) return false;
+            if (before == null || after == null || asked == null || Text(asked["preset"]) != Text(after["equipmentPreset"])) return false;
             string preset = Text(after["equipmentPreset"]), set = Text(Within(after, "loadout", "set"));
             if (!PresetName(preset) || Text(before["equipmentPreset"]) != preset || set == null || Text(Within(before, "loadout", "set")) != set) return false;
             bool changed = false;
             foreach (string kind in new[] { "cannons", "modules", "books" })
             {
                 JArray was = Ids(Within(before, "equipment", "values", kind)), now = Ids(Within(after, "equipment", "values", kind));
-                if (was == null || now == null || JToken.DeepEquals(was, now)) continue;
+                if (was == null || now == null) continue;
+                if (kind == "cannons") { if (asked["cannonMode"] == null) continue; }
+                else now = Asked(was, now, Ids(Within(asked, "values", kind)));
+                if (JToken.DeepEquals(was, now)) continue;
                 Fit(preset, kind, kind == "cannons" ? List(now) : BrowserRules.Learn(Fitted(preset, kind), List(was), List(now)));   // a battery is chosen whole
                 changed = true;
             }
-            JArray had = Ids(Within(before, "perks", "selected")), has = Ids(Within(after, "perks", "selected"));
+            JArray had = Ids(Within(before, "perks", "selected")), has = Among(Ids(Within(after, "perks", "selected")), Ids(asked["perks"]));
             if (had != null && has != null && !JToken.DeepEquals(had, has))
             {
                 List<int> perks = BrowserRules.LearnPerks(Fitted(preset, "perks"), List(had), List(has), OfficialLoadouts.OffersPerk);
@@ -329,13 +359,84 @@ namespace Promod.Client
                 changed = true;
             }
             string wood = Text(Within(after, "equipment", "wood"));
-            if (SetName(wood) && Text(Within(before, "equipment", "wood")) != null && Text(Within(before, "equipment", "wood")) != wood)
+            if (SetName(wood) && Text(asked["wood"]) == wood && Text(Within(before, "equipment", "wood")) != null && Text(Within(before, "equipment", "wood")) != wood)
             {
                 FitWood(preset, wood);
                 changed = true;
             }
             // Written by the caller, a moment later (SaveSoon): this runs on the main thread on every fit in a lobby.
             return changed;
+        }
+
+        // The same change, at a server with its own rules: learnt for that place only. A ship changed there
+        // for the first time starts from the player's own loadout, which stays as it is.
+        public bool LearnAt(string place, JObject before, JObject after, JObject asked)
+        {
+            if (place == null || after == null) return false;
+            string preset = Text(after["equipmentPreset"]);
+            if (!PresetName(preset)) return false;
+            JObject there = Places[place] as JObject ?? new JObject();
+            if (there[preset] == null && there.Count >= MaxFittings) return false;
+            JToken from = there[preset] ?? Fittings[preset];
+            Profile page = new Profile();
+            if (from != null) page.Fittings[preset] = from.DeepClone();
+            JArray perks = Ids(Within(from, "perks")), wanted = asked != null ? Ids(asked["perks"]) : null;
+            if (!page.Learn(before, after, asked)) return false;
+            // Perks have no slots, and a server may take fewer than the player has. Learn adds the player's
+            // own it was not showing, and next time one of those would sail in the place of a perk taken off
+            // here. So here: what this server kept ("saved"), of the perks asked for and the player's own.
+            JArray saved = Ids(Within(after, "saved", "perks"));
+            if (wanted != null && saved != null)
+            {
+                if (perks != null) foreach (JToken perk in perks) wanted.Add(perk);
+                page.Fittings[preset]["perks"] = Among(saved, wanted);
+            }
+            there = (JObject)there.DeepClone();
+            there[preset] = page.Fittings[preset].DeepClone();
+            Places.Remove(place);
+            Places[place] = there;   // last: the most recent
+            while (Places.Count > MaxPlaces) Places.First.Remove();
+            return true;
+        }
+
+        private static JObject CleanPlaces(JObject given)
+        {
+            JObject places = new JObject();
+            if (given == null) return places;
+            foreach (JProperty entry in given.Properties())
+            {
+                string name = entry.Name == OwnGame ? OwnGame : PlaceId(entry.Name, 0, false);
+                JObject fittings = CleanFittings(entry.Value as JObject);
+                if (name != entry.Name || fittings.Count == 0) continue;
+                places[name] = fittings;
+                if (places.Count > MaxPlaces) places.First.Remove();
+            }
+            return places;
+        }
+
+        // The slots as the server has them now, but only the changes the player asked for (or a slot
+        // emptied, where the server refused the item); any other slot as it was.
+        private static JArray Asked(JArray was, JArray now, JArray asked)
+        {
+            JArray slots = new JArray();
+            for (int i = 0; i < now.Count; i++)
+            {
+                long before = i < was.Count ? (long)was[i] : 0, given = (long)now[i];
+                bool wanted = asked != null && i < asked.Count && (long)asked[i] != before;
+                slots.Add(wanted && (given == (long)asked[i] || given == 0) ? given : before);
+            }
+            return slots;
+        }
+
+        // The ids that are also in "allowed", each once; null if either is missing.
+        private static JArray Among(JArray ids, JArray allowed)
+        {
+            if (ids == null || allowed == null) return null;
+            HashSet<long> left = new HashSet<long>();
+            foreach (JToken id in allowed) left.Add((long)id);
+            JArray among = new JArray();
+            foreach (JToken id in ids) if (left.Remove((long)id)) among.Add((long)id);
+            return among;
         }
 
         private static JToken Within(JToken token, params string[] path)

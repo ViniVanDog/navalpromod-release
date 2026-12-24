@@ -226,7 +226,7 @@ TEST_CASE("ruleset: values and ids are checked") {
                                                           {"format", "minPerTeam"}, {"format", "minPerTeam"},
                                                           {"format", "readyUp"}, {"sailing", "model"},
                                                           {"battle", "repairUses"}};
-    const json bad[] = {6, 0, 6, 2.5, 1, "arcade", true};
+    const json bad[] = {6, 0, 26, 2.5, 1, "arcade", true};
     for (std::size_t i = 0; i < 7; ++i) {
         json document = copy.document("public");
         document[paths_[i].first][paths_[i].second] = bad[i];
@@ -293,7 +293,8 @@ TEST_CASE("ruleset: timers, engagement, each set's values and item values") {
     document["sets"] = {{"coastal", {{"teamCap", 250}, {"bansPerTeam", 1}, {"upgradeSlots", 2}, {"bookSlots", 3},
                                      {"perkSlots", 4}, {"items", {{"1200", {{"*", 2.0}}}}}}},
                         {"line", {{"items", {{"1100", {{"SHIP_MAX_SPEED", 0}}}}}}}};
-    document["items"] = {{"1100", {{"SHIP_MAX_SPEED", 1.5}, {"*", 0.5}}}, {"1200", {{"*", 1.25}}}};
+    document["items"] = {{"1100", {{"SHIP_MAX_SPEED", 1.5}, {"*", 0.5}}}, {"1200", {{"*", 1.25}, {"offered", false}}}, {"1300", {{"offered", false}}}};
+    document["sets"]["line"]["items"]["1200"] = {{"offered", true}};
     copy.save("match", document);
     const Ruleset ruleset = load_ruleset("match", copy.root);
     CHECK(ruleset.modified);
@@ -338,6 +339,14 @@ TEST_CASE("ruleset: timers, engagement, each set's values and item values") {
         CHECK(rule.at("perks").at("maxPerks") == 4);
     }
     CHECK(classes.at("classes") == read_json(data_dir() / "class_rules.json").at("classes"));
+    // Items turned off, everywhere but where a set has them again; their numbers are apart.
+    for (const char* place : {"largest", "middle", "smallest"})
+        for (const char* kind : {"modules", "books", "perks"}) {
+            CHECK(classes.at("sets").at("coastal").at(place).at(kind).at("off") == json({1200, 1300}));
+            CHECK(classes.at("sets").at("line").at(place).at(kind).at("off") == json::array({1300}));
+        }
+    CHECK(ruleset.values.at("items.1300.offered") == false);
+    CHECK(item_scales(ruleset, "line").count(1300) == 0);
 
     // The set's own values over the ruleset's, effect by effect.
     const ItemScales coastal = item_scales(ruleset, "coastal");
@@ -348,6 +357,59 @@ TEST_CASE("ruleset: timers, engagement, each set's values and item values") {
     CHECK(line.at(1100).at("SHIP_MAX_SPEED") == 0);
     CHECK(line.at(1200).at("*") == 1.25);
     CHECK(item_scales(load_ruleset("public", copy.root), "line").empty());
+}
+
+TEST_CASE("ruleset: battle size, repeated ships and free pick") {
+    RulesetCopy copy;
+    const auto load = [&](const json& line, long long captains = 1) {
+        json document = copy.document("public");
+        document["format"]["minPerTeam"] = captains;
+        document["sets"] = {{"line", line}};
+        copy.save("public", document);
+        return load_ruleset("public", copy.root);
+    };
+    const json draft = read_json(data_dir() / "draft_rules.json");
+    // A draft of 13 with 4th rates: guns and slots still go by the set's own three rates.
+    json rules = draft_with_values(draft, load({{"teamSize", 13}, {"shipsPerRate", {{"1", 2}, {"2", 2}, {"3", 5}, {"4", 4}}},
+                                                {"teamCap", 2066}}, 13));
+    const json& line = rules.at("sets").at("line");
+    CHECK(line.at("rates") == json({1, 2, 3, 4}));
+    CHECK(line.at("places") == json({1, 2, 3}));
+    CHECK(line.at("teamSize") == 13);
+    CHECK_FALSE(rules.at("sets").at("coastal").contains("teamSize"));
+    CHECK(place_index(line, 1) == 0);
+    CHECK(place_index(line, 3) == 2);
+    CHECK(place_index(line, 4) == 2);  // smaller than the smallest: as the smallest
+    // shipsPerRate alone says the size; free pick may leave the rates open.
+    CHECK(draft_with_values(draft, load({{"shipsPerRate", {{"1", 3}, {"3", 5}}}, {"teamCap", 1600}})).at("sets").at("line").at("teamSize") == 8);
+    rules = draft_with_values(draft, load({{"teamSize", 25}, {"pickMode", "free"}, {"copiesPerShip", 3}, {"teamCap", 5000}}));
+    CHECK(rules.at("sets").at("line").at("anyRate") == 25);
+    CHECK(rules.at("sets").at("line").at("rates") == json({1, 2, 3}));
+    CHECK(draft_with_values(draft, load({{"guns", {{"1", "navy"}, {"fallback", "long"}}}})).at("sets").at("line").at("guns").at("1") == "navy");
+    // What does not fit together is refused, and says why.
+    const std::pair<json, const char*> bad[] = {
+        {{{"teamSize", 8}, {"shipsPerRate", {{"1", 2}, {"2", 2}}}}, "has 4 ships, but teamSize is 8"},
+        {{{"teamSize", 8}}, "needs shipsPerRate"},
+        {{{"teamSize", 26}}, "teamSize must be 1-25"},
+        {{{"teamSize", 0}}, "teamSize must be 1-25"},
+        {{{"shipsPerRate", {{"1", 20}, {"2", 20}}}}, "at most 25"},
+        {{{"shipsPerRate", {{"8", 5}}}}, "is not a rate"},
+        {{{"shipsPerRate", {{"1", 0}, {"2", 5}}}}, "must be 1-25 ships"},
+        {{{"shipsPerRate", json::object()}}, "must name ships per rate"},
+        {{{"copiesPerShip", 0}}, "copiesPerShip must be 1-25"},
+        {{{"pickMode", "open"}}, "must be 'draft' or 'free'"},
+        {{{"pickMode", "free"}, {"bansPerTeam", 1}}, "has no bans"},
+        {{{"brSpread", 0}}, "brSpread must be"},
+        {{{"guns", json::object()}}, "must name a gun family per rate"},
+        {{{"guns", "navy"}}, "must name a gun family per rate"},
+        {{{"guns", {{"8", "navy"}}}}, "is not a rate"},
+        {{{"guns", {{"1", 5}}}}, "must name a gun family"}};
+    for (const auto& [set, reason] : bad) {
+        CAPTURE(reason);
+        CHECK_THROWS_WITH_AS(load(set), doctest::Contains(reason), PromodError);
+    }
+    CHECK_THROWS_WITH_AS(load({{"teamCap", 1000}}, 6), doctest::Contains("format.minPerTeam must be 1-5"), PromodError);
+    CHECK_THROWS_AS(load({{"teamSize", 8}, {"shipsPerRate", {{"1", 2}, {"2", 2}, {"3", 4}}}}, 9), PromodError);
 }
 
 TEST_CASE("ruleset: set and item values are checked") {
@@ -364,6 +426,7 @@ TEST_CASE("ruleset: set and item values are checked") {
         {"items", {{"1100", json::object()}}},
         {"items", {{"1100", {{"*", -0.5}}}}},
         {"items", {{"1100", {{"*", true}}}}},
+        {"items", {{"1100", {{"offered", 0}}}}},
         {"format", {{"pickSeconds", 2}}},
         {"battle", {{"engageDamage", 30}}},
     };
@@ -413,6 +476,13 @@ TEST_CASE("config: connections_per_ip defaults to 16 and is bounded") {
     CHECK(load_text("[server]\nconnections_per_ip = 0\n").connections_per_ip == 0);
     for (const char* bad : {"-1", "257"})
         CHECK_THROWS_AS(load_text(std::string("[server]\nconnections_per_ip = ") + bad + "\n"), PromodError);
+}
+
+TEST_CASE("config: networks lists the VPNs that may join, and refuses what is not a network") {
+    const auto load = [](const std::string& networks) { return load_text("[server]\nnetwork_only = on\nnetworks = " + networks + "\n"); };
+    CHECK(load("").networks.empty());
+    CHECK(load("30.0.0.0/8, 203.0.113.7") .networks == std::vector<std::string>{"30.0.0.0/8", "203.0.113.7"});
+    CHECK_THROWS_WITH_AS(load("0.0.0.0/0"), doctest::Contains("is not a network"), PromodError);
 }
 
 TEST_CASE("config: maps lists the arenas to keep") {
@@ -676,12 +746,17 @@ TEST_CASE("model: an older ledger gains the seen column") {
 }
 
 TEST_CASE("model: team balance") {
-    CHECK(team_allowed({0, 0}, 0));
-    CHECK_FALSE(team_allowed({1, 0}, 0));
-    CHECK(team_allowed({1, 0}, 1));
-    CHECK_FALSE(team_allowed({5, 5}, 0));
-    CHECK_FALSE(team_allowed({0, 0}, true));
-    CHECK_FALSE(team_allowed({0, 0}, 2));
+    CHECK(team_allowed({0, 0}, 0, 5));
+    CHECK_FALSE(team_allowed({1, 0}, 0, 5));
+    CHECK(team_allowed({1, 0}, 1, 5));
+    CHECK_FALSE(team_allowed({5, 5}, 0, 5));
+    CHECK_FALSE(team_allowed({0, 0}, true, 5));
+    CHECK_FALSE(team_allowed({0, 0}, 2, 5));
+    CHECK(team_allowed({5, 5}, 0, 8));
+    CHECK_FALSE(team_allowed({1, 1}, 0, 1));
+    // Four captains of one side left: the other can't grow, this one can be filled.
+    CHECK(team_allowed({6, 2}, 1, 8));
+    CHECK_FALSE(team_allowed({6, 2}, 0, 8));
 }
 
 TEST_CASE("model: the shipped catalogue loads; an unfinished map cannot be enabled") {

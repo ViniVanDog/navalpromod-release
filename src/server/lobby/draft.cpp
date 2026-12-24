@@ -9,48 +9,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <numeric>
 
 namespace promod {
-
-// -- bitsets ---------------------------------------------------------------
-
-Bits::Bits(std::size_t size, bool on) : words_((size + 63) / 64, on ? ~0ULL : 0), size_(size) {
-    if (on && size % 64) words_.back() = (1ULL << (size % 64)) - 1;
-}
-
-Bits& Bits::operator&=(const Bits& other) {
-    for (std::size_t i = 0; i < words_.size(); ++i) words_[i] &= other.words_[i];
-    return *this;
-}
-
-Bits& Bits::and_not(const Bits& other) {
-    for (std::size_t i = 0; i < words_.size(); ++i) words_[i] &= ~other.words_[i];
-    return *this;
-}
-
-bool Bits::any() const {
-    for (std::uint64_t word : words_)
-        if (word) return true;
-    return false;
-}
-
-long long Bits::count() const {
-    long long total = 0;
-    for (std::uint64_t word : words_) total += __builtin_popcountll(word);
-    return total;
-}
-
-bool Bits::intersects(const Bits& other) const {
-    for (std::size_t i = 0; i < words_.size(); ++i)
-        if (words_[i] & other.words_[i]) return true;
-    return false;
-}
-
-long long Bits::lowest() const {
-    for (std::size_t i = 0; i < words_.size(); ++i)
-        if (words_[i]) return static_cast<long long>(i * 64 + static_cast<std::size_t>(__builtin_ctzll(words_[i])));
-    return -1;
-}
 
 // -- the validator -----------------------------------------------------
 
@@ -70,96 +31,107 @@ Br br_value(const json& value) {
     return Br{micros, text};
 }
 
+namespace {
 
-static void combinations(const std::vector<std::string>& items, std::size_t count, std::size_t start,
-                         std::vector<std::string>& current, std::vector<std::vector<std::string>>& out) {
-    if (current.size() == count) {
-        out.push_back(current);
-        return;
+// The team totals some choice of ships reaches, a bit for each multiple of
+// the validator's unit up to a cap.
+class Totals {
+public:
+    explicit Totals(long long most) : words_(static_cast<std::size_t>(most / 64 + 1), 0), most_(most) {}
+    void set(long long total) { words_[static_cast<std::size_t>(total / 64)] |= 1ULL << (total % 64); }
+    // Adds every total of other with br more.
+    void add_shifted(const Totals& other, long long br) {
+        const auto whole = static_cast<std::size_t>(br / 64);
+        const int part = static_cast<int>(br % 64);
+        for (std::size_t i = words_.size(); i-- > whole;) {
+            std::uint64_t word = other.words_[i - whole] << part;
+            if (part && i > whole) word |= other.words_[i - whole - 1] >> (64 - part);
+            words_[i] |= word;
+        }
+        const int last = static_cast<int>(most_ % 64);
+        if (last < 63) words_.back() &= (1ULL << (last + 1)) - 1;
     }
-    for (std::size_t i = start; i < items.size(); ++i) {
-        current.push_back(items[i]);
-        combinations(items, count, i + 1, current, out);
-        current.pop_back();
+    bool any_from(long long low) const {
+        if (low > most_) return false;
+        auto i = static_cast<std::size_t>(low / 64);
+        if (words_[i] >> (low % 64)) return true;
+        for (++i; i < words_.size(); ++i)
+            if (words_[i]) return true;
+        return false;
     }
-}
+
+private:
+    std::vector<std::uint64_t> words_;
+    long long most_;
+};
+
+constexpr long long kCountMost = 1LL << 53;  // what a JSON number holds exactly
+constexpr long long kUnitsMost = 1 << 22;    // team totals told apart: far more than any real BR needs
+
+long long capped_add(long long a, long long b) { return a > kCountMost - b ? kCountMost : a + b; }
+
+}  // namespace
 
 DraftValidator::DraftValidator(const json& profile, const std::string& mode_) : mode(mode_) {
     if (mode != "at-or-below" && mode != "exact") throw PromodError("unknown BR mode");
     cap = br_value(profile.at("teamCap"));
     if (mode == "exact") floor = cap.micros;
     else if (profile.contains("brSpread")) floor = std::max(0LL, cap.micros - br_value(profile.at("brSpread")).micros);
-    std::vector<std::pair<long long, std::pair<std::string, json>>> sorted_quotas;
-    for (const auto& [rate, count] : profile.at("slotsByRate").items())
-        sorted_quotas.push_back({parse_int(rate, "slotsByRate"), {rate, count}});
-    std::stable_sort(sorted_quotas.begin(), sorted_quotas.end(),
-                     [](const auto& a, const auto& b) { return a.first < b.first; });
-    const long long expected[] = {2, 2, 1};
-    bool ok = sorted_quotas.size() == 3;
-    for (std::size_t i = 0; ok && i < 3; ++i)
-        ok = sorted_quotas[i].second.second.is_number_integer() && sorted_quotas[i].second.second.get<long long>() == expected[i];
-    if (!ok) throw PromodError("draft requires ordered 2/2/1 quotas");
-    for (const auto& entry : sorted_quotas) quotas.emplace_back(entry.second.first, entry.second.second.get<long long>());
-    std::vector<std::vector<std::vector<std::string>>> groups;
-    for (const auto& [rate, count] : quotas) {
-        std::vector<json> pool;
-        for (const json& ship : profile.at("pools").at(rate)) pool.push_back(ship);
-        std::stable_sort(pool.begin(), pool.end(), [](const json& a, const json& b) {
-            return a.at("preset").get<std::string>() < b.at("preset").get<std::string>();
-        });
-        std::vector<std::string> presets;
-        for (const json& ship : pool) {
+    if (profile.contains("copiesPerShip")) copies = py_int(profile.at("copiesPerShip"));
+    if (copies < 1 || copies > kMaxTeamSize) throw PromodError("copies per ship must be 1-25");
+    std::vector<std::pair<long long, std::string>> rates;
+    for (const auto& [rate, ships_] : profile.at("pools").items()) rates.push_back({parse_int(rate, "pools"), rate});
+    std::stable_sort(rates.begin(), rates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (profile.contains("anyRate")) {
+        // Free pick with no numbers per rate: one group over the whole pool.
+        groups_.push_back({{}, py_int(profile.at("anyRate"))});
+    } else {
+        for (const auto& [number, rate] : rates) {
+            const json count = get(profile.at("slotsByRate"), rate, json());
+            if (!count.is_number_integer() || count.get<long long>() < 1) throw PromodError("draft requires ships per rate");
+            quotas.emplace_back(rate, count.get<long long>());
+            groups_.push_back({{}, count.get<long long>()});
+        }
+        if (profile.at("slotsByRate").size() != quotas.size()) throw PromodError("draft requires a pool for each rate");
+    }
+    if (team_size() < 1 || team_size() > kMaxTeamSize) throw PromodError("a team has 1-25 ships");
+    unit_ = 0;
+    std::vector<long long> all;
+    for (std::size_t r = 0; r < rates.size(); ++r) {
+        const std::string& rate = rates[r].second;
+        const std::size_t group = quotas.empty() ? 0 : r;
+        for (const json& ship : profile.at("pools").at(rate)) {
             const std::string preset = ship.at("preset").get<std::string>();
             if (ships.count(preset) || rate_text(ship.at("rate")) != rate)
                 throw PromodError("duplicate preset or inconsistent rate in pool");
-            br_value(ship.at("br"));
+            const long long br = br_value(ship.at("br")).micros;
             ships[preset] = ship;
-            presets.push_back(preset);
+            unit_ = std::gcd(unit_, br);
+            members_[preset] = {group, br};
+            groups_[group].ships.push_back(preset);
+            all.push_back(br);
         }
-        std::vector<std::vector<std::string>> group;
-        std::vector<std::string> current;
-        combinations(presets, static_cast<std::size_t>(count), 0, current, group);
-        groups.push_back(std::move(group));
     }
-    std::map<std::string, long long> br;
-    for (const auto& [preset, ship] : ships) br[preset] = br_value(ship.at("br")).micros;
-    std::vector<std::size_t> index(groups.size(), 0);
-    bool empty = false;
-    for (const auto& group : groups) empty = empty || group.empty();
-    while (!empty) {
-        std::vector<std::string> team;
-        long long total = 0;
-        for (std::size_t g = 0; g < groups.size(); ++g)
-            for (const std::string& preset : groups[g][index[g]]) {
-                team.push_back(preset);
-                total += br[preset];
-            }
-        if (total <= cap.micros && total >= floor) lineups.push_back(std::move(team));
-        std::size_t g = groups.size();
-        while (g-- > 0) {
-            if (++index[g] < groups[g].size()) break;
-            index[g] = 0;
-        }
-        if (g == static_cast<std::size_t>(-1)) break;
-    }
-    for (const auto& [preset, ship] : ships) containing_.emplace(preset, Bits(lineups.size()));
-    for (std::size_t i = 0; i < lineups.size(); ++i)
-        for (const std::string& preset : lineups[i]) containing_.at(preset).set(i);
+    if (!unit_) unit_ = 1;
+    for (Group& group : groups_) std::sort(group.ships.begin(), group.ships.end());
+    for (auto& [preset, member] : members_) member.br /= unit_;
+    // No team totals more than its size times the strongest ship.
+    const long long strongest = all.empty() ? 0 : *std::max_element(all.begin(), all.end()) / unit_;
+    cap_ = std::min(cap.micros / unit_, strongest * team_size());
+    floor_ = (floor + unit_ - 1) / unit_;
+    if (cap_ > kUnitsMost) throw PromodError("battle ratings are too fine to add up");
 }
 
 long long DraftValidator::team_size() const {
     long long total = 0;
-    for (const auto& quota : quotas) total += quota.second;
+    for (const Group& group : groups_) total += group.count;
     return total;
 }
 
-long long DraftValidator::lineups_without(const std::vector<std::string>& hulls) const {
-    Bits left(lineups.size(), true);
-    for (const std::string& hull : hulls) {
-        const auto found = containing_.find(hull);
-        if (found != containing_.end()) left.and_not(found->second);
-    }
-    return left.count();
+std::string DraftValidator::shape() const {
+    std::string out;
+    for (const auto& quota : quotas) out += (out.empty() ? "" : "/") + std::to_string(quota.second);
+    return out.empty() ? std::to_string(team_size()) + "-ship" : out;
 }
 
 void DraftValidator::check_ids(const std::vector<std::string>& ids) const {
@@ -167,48 +139,169 @@ void DraftValidator::check_ids(const std::vector<std::string>& ids) const {
         if (!ships.count(id)) throw PromodError("unknown or ineligible hull ID");
 }
 
-Bits DraftValidator::remaining(const std::vector<std::string>& picks, const std::vector<std::string>& bans) const {
-    if (std::set<std::string>(picks.begin(), picks.end()).size() != picks.size())
-        throw PromodError("duplicate hull within team", client_text("pick_duplicate"));
+DraftValidator::Left DraftValidator::remaining(const std::vector<std::string>& picks, const std::vector<std::string>& bans) const {
+    Left left;
+    for (const auto& [preset, ship] : ships) left.copies[preset] = copies;
+    for (const std::string& pick : picks)
+        if (--left.copies[pick] < 0) throw PromodError("duplicate hull within team", client_text("pick_duplicate"));
     for (const std::string& pick : picks)
         if (std::find(bans.begin(), bans.end(), pick) != bans.end()) throw PromodError("picked hull is banned", client_text("pick_banned"));
-    std::map<std::string, long long> counts;
-    for (const std::string& pick : picks) ++counts[rate_text(ships.at(pick).at("rate"))];
-    for (const auto& [rate, count] : quotas)
-        if (counts[rate] > count) throw PromodError("rate quota already filled", client_text("rate_quota_full"));
-    Bits left(lineups.size(), true);
-    for (const std::string& ban : bans) left.and_not(containing_.at(ban));
-    for (const std::string& pick : picks) left &= containing_.at(pick);
+    for (const Group& group : groups_) left.need.push_back(group.count);
+    left.cap = cap_;
+    left.floor = floor_;
+    for (const std::string& pick : picks) {
+        const Member& member = members_.at(pick);
+        if (--left.need[member.group] < 0) throw PromodError("rate quota already filled", client_text("rate_quota_full"));
+        left.cap -= member.br;
+        left.floor -= member.br;
+    }
+    for (const std::string& ban : bans) left.copies[ban] = 0;
     return left;
 }
 
-std::array<Bits, 2> DraftValidator::state(const Picks& picks, const std::vector<std::string>& bans) const {
+bool DraftValidator::feasible(const Left& left) const {
+    if (left.cap < 0) return false;
+    std::vector<Totals> reach;  // [ships taken of this group] -> the totals reached
+    reach.emplace_back(left.cap);
+    reach[0].set(0);
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        const auto need = static_cast<std::size_t>(left.need[g]);
+        if (!need) continue;
+        std::vector<Totals> next(need + 1, Totals(left.cap));
+        next[0] = reach.back();
+        for (const std::string& preset : groups_[g].ships) {
+            const long long br = members_.at(preset).br;
+            if (br > left.cap) continue;
+            // Each copy left is one more ship to take or leave.
+            for (long long copy = left.copies.at(preset); copy > 0; --copy)
+                for (std::size_t n = need; n > 0; --n) next[n].add_shifted(next[n - 1], br);
+        }
+        reach = {next[need]};
+    }
+    return reach[0].any_from(std::max(0LL, left.floor));
+}
+
+long long DraftValidator::lineups(const std::vector<std::string>& picks, const std::vector<std::string>& bans) const {
+    const Left left = remaining(picks, bans);
+    if (left.cap < 0) return 0;
+    const auto width = static_cast<std::size_t>(left.cap + 1);
+    std::vector<long long> reach(width, 0);
+    reach[0] = 1;
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        const auto need = static_cast<std::size_t>(left.need[g]);
+        if (!need) continue;
+        std::vector<std::vector<long long>> next(need + 1, std::vector<long long>(width, 0));
+        next[0] = reach;
+        for (const std::string& preset : groups_[g].ships) {
+            const auto br = static_cast<std::size_t>(members_.at(preset).br);
+            // n counts down, so next[n - k] still has no ship of this preset.
+            for (std::size_t n = need; n > 0; --n)
+                for (std::size_t k = 1; k <= n && static_cast<long long>(k) <= left.copies.at(preset); ++k)
+                    for (std::size_t total = k * br; total < width; ++total)
+                        next[n][total] = capped_add(next[n][total], next[n - k][total - k * br]);
+        }
+        reach = std::move(next[need]);
+    }
+    long long out = 0;
+    for (auto total = static_cast<std::size_t>(std::max(0LL, left.floor)); total < width; ++total) out = capped_add(out, reach[total]);
+    return out;
+}
+
+long long DraftValidator::lineups_without(const std::vector<std::string>& hulls) const {
+    std::vector<std::string> known;
+    for (const std::string& hull : hulls)
+        if (ships.count(hull)) known.push_back(hull);
+    return lineups({}, known);
+}
+
+double DraftValidator::sameness(const std::vector<std::string>& bans) const {
+    const auto all = static_cast<double>(lineups({}, bans));
+    if (all <= 0) return 1;
+    double same = 0;
+    for (const auto& [preset, ship] : ships) {
+        if (std::find(bans.begin(), bans.end(), preset) != bans.end()) continue;
+        const double share = static_cast<double>(lineups({preset}, bans)) / all;
+        same += share * share;
+    }
+    return same / static_cast<double>(team_size());
+}
+
+std::vector<double> DraftValidator::totals() const {
+    long long strongest = 0;
+    for (const auto& [preset, member] : members_) strongest = std::max(strongest, member.br);
+    const auto width = static_cast<std::size_t>(strongest * team_size() + 1);
+    std::vector<double> reach(width, 0);
+    reach[0] = 1;
+    for (const Group& group : groups_) {
+        const auto need = static_cast<std::size_t>(group.count);
+        std::vector<std::vector<double>> next(need + 1, std::vector<double>(width, 0));
+        next[0] = reach;
+        for (const std::string& preset : group.ships) {
+            const auto br = static_cast<std::size_t>(members_.at(preset).br);
+            for (std::size_t n = need; n > 0; --n)  // counts down: next[n - k] has none of this ship yet
+                for (std::size_t k = 1; k <= n && static_cast<long long>(k) <= copies; ++k)
+                    for (std::size_t total = k * br; total < width; ++total) next[n][total] += next[n - k][total - k * br];
+        }
+        reach = std::move(next[need]);
+    }
+    return reach;
+}
+
+std::pair<long long, long long> DraftValidator::br_range() const {
+    std::pair<long long, long long> out{0, 0};
+    for (const Group& group : groups_) {
+        std::vector<long long> brs;
+        for (const std::string& preset : group.ships)
+            for (long long copy = 0; copy < copies; ++copy) brs.push_back(members_.at(preset).br * unit_);
+        std::sort(brs.begin(), brs.end());
+        if (static_cast<long long>(brs.size()) < group.count) return {0, 0};
+        for (long long i = 0; i < group.count; ++i) {
+            out.first += brs[static_cast<std::size_t>(i)];
+            out.second += brs[brs.size() - 1 - static_cast<std::size_t>(i)];
+        }
+    }
+    return out;
+}
+
+std::array<DraftValidator::Left, 2> DraftValidator::state(const Picks& picks, const std::vector<std::string>& bans) const {
     check_ids(bans);
     if (std::set<std::string>(bans.begin(), bans.end()).size() > 12) throw PromodError("at most twelve shared hull bans");
     check_ids(picks[0]);
-    Bits first = remaining(picks[0], bans);
+    Left first = remaining(picks[0], bans);
     check_ids(picks[1]);
-    return {first, remaining(picks[1], bans)};
+    return {std::move(first), remaining(picks[1], bans)};
 }
 
 DraftResult DraftValidator::completion(const Picks& picks, const std::vector<std::string>& bans) const {
     const auto left = state(picks, bans);
     for (int team = 0; team < 2; ++team)
-        if (!left[static_cast<std::size_t>(team)].any())
-            return {false, "team " + std::to_string(team) + ": no 2/2/1 completion " + mode + " BR cap " + cap.text, {}};
-    return {true, "", {lineups[static_cast<std::size_t>(left[0].lowest())], lineups[static_cast<std::size_t>(left[1].lowest())]}};
+        if (!feasible(left[static_cast<std::size_t>(team)]))
+            return {false, "team " + std::to_string(team) + ": no " + shape() + " completion " + mode + " BR cap " + cap.text};
+    return {true, ""};
 }
 
 std::vector<std::string> DraftValidator::legal_picks(int team, const Picks& picks, const std::vector<std::string>& bans) const {
     if (team != 0 && team != 1) throw PromodError("invalid team");
     const auto left = state(picks, bans);
-    if (!left[0].any() || !left[1].any()) return {};
-    const auto& used = picks[static_cast<std::size_t>(team)];
+    if (!feasible(left[0]) || !feasible(left[1])) return {};
+    const Left& own = left[static_cast<std::size_t>(team)];
     std::vector<std::string> out;
-    for (const auto& [preset, ship] : ships)
-        if (std::find(used.begin(), used.end(), preset) == used.end() &&
-            left[static_cast<std::size_t>(team)].intersects(containing_.at(preset)))
-            out.push_back(preset);
+    std::map<std::tuple<std::size_t, long long, long long>, bool> tried;  // ships alike in rate, BR and copies left
+    for (const auto& [preset, ship] : ships) {
+        const Member& member = members_.at(preset);
+        const long long spare = own.copies.at(preset);
+        if (spare < 1 || own.need[member.group] < 1) continue;
+        const auto [found, fresh] = tried.try_emplace({member.group, member.br, spare}, false);
+        if (fresh) {
+            Left next = own;
+            --next.copies[preset];
+            --next.need[member.group];
+            next.cap -= member.br;
+            next.floor -= member.br;
+            found->second = feasible(next);
+        }
+        if (found->second) out.push_back(preset);
+    }
     return out;
 }
 
@@ -225,6 +318,14 @@ bool excluded_preset(const json& rules, const std::string& set, const std::strin
         return found != from.end() && std::find(found->begin(), found->end(), preset) != found->end();
     };
     return lists(rules) || lists(rules.at("sets").at(set));
+}
+
+std::size_t place_index(const json& spec, long long rate) {
+    // A host's shipsPerRate moves "rates"; "places" keeps the set's own three.
+    const json& own = spec.contains("places") ? spec.at("places") : spec.at("rates");
+    std::size_t at = 0;
+    while (at < own.size() && py_int(own[at]) < rate) ++at;
+    return std::min<std::size_t>(at, 2);
 }
 
 json load_rules(const std::optional<fs::path>& path) {
@@ -284,7 +385,116 @@ json load_rules(const std::optional<fs::path>& path) {
     return rules;
 }
 
+static json ban_rule(const json& rules, const std::optional<std::string>& mode) {
+    json rule = mode ? get(rules.at("sets").at(*mode), "bans", json()) : json();
+    if (rule.is_null()) {
+        rule = get(rules, "banPool", json::object());
+        rule["perTeam"] = rules.at("sharedBansPerTeam");
+    }
+    return rule;
+}
+
+// Copies of a ship a team needs so that each rate leaves some choice: 1.4
+// ships to choose from for each one brought.
+static long long fitting_copies(const std::vector<std::pair<std::size_t, long long>>& needs) {
+    long long copies = 1;
+    for (const auto& [ships, count] : needs)
+        while (ships && copies < kMaxTeamSize && copies * static_cast<long long>(ships) * 10 < count * 14) ++copies;
+    return copies;
+}
+
+BrLimits fitting_limits(const json& rules, const std::string& name, const json& pools, const DraftValidator& unlimited) {
+    const auto range = unlimited.br_range();
+    if (unlimited.team_size() < kTeamSize) return {range.second, 0};
+    const json& spec = rules.at("sets").at(name);
+    double strong = 0.9, weak = 0.1;  // the share of teams at or below the cap, and below the floor
+    if (get(spec, "pickMode", json("draft")) != json("free")) {
+        const json own = json::parse(read_file(data_dir() / "draft_rules.json")).at("sets").at(name);
+        json standard = {{"teamCap", 1000000}, {"pools", json::object()}, {"slotsByRate", json::object()}};
+        const long long counts[] = {2, 2, 1};
+        bool whole = true;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const std::string rate = rate_text(own.at("rates").at(i));
+            whole = whole && pools.contains(rate) && static_cast<long long>(pools.at(rate).size()) >= counts[i];
+            if (whole) standard["pools"][rate] = pools.at(rate), standard["slotsByRate"][rate] = counts[i];
+        }
+        if (whole) {
+            const DraftValidator five(standard);
+            const std::vector<double> teams = five.totals();
+            const long long cap = br_value(own.at("teamCap")).micros;
+            const long long floor = own.contains("brSpread") ? cap - br_value(own.at("brSpread")).micros : 0;
+            double all = 0, under = 0, below = 0;
+            for (std::size_t total = 0; total < teams.size(); ++total) {
+                const long long br = static_cast<long long>(total) * five.unit();
+                all += teams[total];
+                if (br <= cap) under += teams[total];
+                if (br < floor) below += teams[total];
+            }
+            strong = under / all, weak = below / all;
+        }
+    }
+    const std::vector<double> teams = unlimited.totals();
+    double all = 0, seen = 0;
+    for (const double count : teams) all += count;
+    BrLimits out{range.second, 0};
+    bool floored = weak <= 0;
+    for (std::size_t total = 0; total < teams.size(); ++total) {
+        if (teams[total] <= 0) continue;
+        const long long br = static_cast<long long>(total) * unlimited.unit();
+        seen += teams[total];
+        if (!floored && seen > weak * all) out.floor = br, floored = true;
+        if (seen >= strong * all * (1 - 1e-9)) {
+            out.cap = br;
+            break;
+        }
+    }
+    return out;
+}
+
+// How many ships can be banned one after the other, at worst, of the number
+// wanted: from a fixed sample of ban phases, given up once no better than `had`.
+static long long bans_that_fit(const DraftValidator& validator, const json& rules, const std::string& name, long long wanted, long long had) {
+    const std::set<std::string> pool = bannable_hulls(validator, rules, name);
+    const std::vector<std::string> hulls(pool.begin(), pool.end());
+    Rng rng("bans that fit");
+    long long fit = wanted;
+    for (int sample = 0; sample < 16 && fit > had; ++sample) {
+        std::vector<std::string> bans;
+        for (const std::string& hull : rng.shuffled(hulls)) {
+            if (static_cast<long long>(bans.size()) >= fit) break;
+            bans.push_back(hull);
+            if (!validator.completion({}, bans).feasible) bans.pop_back();
+        }
+        fit = std::min(fit, static_cast<long long>(bans.size()));
+    }
+    return fit;
+}
+
+static std::shared_ptr<DraftValidator> set_of(const json& rules, const std::string& name, const json& hulls);
+
+// A host's own size or number of bans: as many of the same ship as those bans
+// need, unless he says how many, and no more ban rounds than leave a legal team.
 std::shared_ptr<DraftValidator> set_validator(const json& rules, const std::string& name, const json& hulls) {
+    const json& spec = rules.at("sets").at(name);
+    std::shared_ptr<DraftValidator> best = set_of(rules, name, hulls);
+    if (!spec.contains("bans") && !rules.contains("sharedBansPerTeam")) return best;
+    const long long rounds = get(spec, "pickMode", json("draft")) == json("free") ? 0 : py_int(ban_rule(rules, name).at("perTeam"));
+    if (!rounds || (!spec.contains("teamSize") && rounds <= 2)) return best;
+    long long most = bans_that_fit(*best, rules, name, 2 * rounds, 0);
+    if (spec.contains("teamSize") && !spec.contains("copiesPerShip")) {
+        json more = rules;
+        for (long long copies = best->copies + 1; most < 2 * rounds && copies <= best->team_size(); copies += (copies + 2) / 3) {
+            more["sets"][name]["copiesPerShip"] = copies;
+            const auto made = set_of(more, name, hulls);
+            const long long fit = bans_that_fit(*made, more, name, 2 * rounds, most);
+            if (fit > most) most = fit, best = made;
+        }
+    }
+    best->ban_rounds = (most + 1) / 2;
+    return best;
+}
+
+static std::shared_ptr<DraftValidator> set_of(const json& rules, const std::string& name, const json& hulls) {
     const json& spec = rules.at("sets").at(name);
     json pools = json::object();
     for (const json& rate : spec.at("rates")) pools[rate_text(rate)] = json::array();
@@ -293,23 +503,177 @@ std::shared_ptr<DraftValidator> set_validator(const json& rules, const std::stri
         if (pools.contains(rate) && !excluded_preset(rules, name, hull.at("preset").get<std::string>()))
             pools[rate].push_back(hull);
     }
-    json slots = json::object();
-    const long long counts[] = {2, 2, 1};
-    std::size_t i = 0;
-    for (const json& rate : spec.at("rates")) {
-        if (i < 3) slots[rate_text(rate)] = counts[i];
-        ++i;
-    }
-    for (const auto& [rate, count] : slots.items())
-        if (static_cast<long long>(pools[rate].size()) < count.get<long long>())
-            throw PromodError(name + ": not enough hulls for 2/2/1");
-    json profile = {{"teamCap", spec.at("teamCap")}, {"pools", pools}, {"slotsByRate", slots}};
+    json profile = {{"teamCap", spec.at("teamCap")}, {"pools", pools}};
     if (spec.contains("brSpread")) profile["brSpread"] = spec.at("brSpread");
+    std::vector<std::pair<std::size_t, long long>> needs;  // ships to choose from, ships a team brings
+    json slots = json::object();
+    if (spec.contains("anyRate")) {
+        std::size_t hulls_ = 0;
+        for (const auto& [rate, pool_] : pools.items()) hulls_ += pool_.size();
+        needs.emplace_back(hulls_, py_int(spec.at("anyRate")));
+    } else {
+        if (spec.contains("shipsPerRate")) slots = spec.at("shipsPerRate");
+        else {
+            const long long counts[] = {2, 2, 1};
+            for (std::size_t i = 0; i < 3; ++i) slots[rate_text(spec.at("rates").at(i))] = counts[i];
+        }
+        for (const auto& [rate, count] : slots.items()) needs.emplace_back(pools[rate].size(), count.get<long long>());
+    }
+    // A host's own size brings as many of the same ship as it needs, unless he says how many.
+    const long long copies = spec.contains("copiesPerShip") ? py_int(spec.at("copiesPerShip"))
+                             : spec.contains("teamSize")    ? fitting_copies(needs) : 1;
+    if (copies != 1) profile["copiesPerShip"] = copies;
+    if (spec.contains("anyRate")) {
+        if (static_cast<long long>(needs[0].first) * copies < needs[0].second)
+            throw PromodError(name + ": " + std::to_string(needs[0].first) + " ships in this set, not enough for teams of " +
+                              std::to_string(needs[0].second) + "; raise copiesPerShip or add rates with shipsPerRate");
+        profile["anyRate"] = needs[0].second;
+    } else {
+        for (const auto& [rate, count] : slots.items())
+            if (static_cast<long long>(pools[rate].size()) * copies < count.get<long long>()) {
+                if (!spec.contains("shipsPerRate")) throw PromodError(name + ": not enough hulls for 2/2/1");
+                throw PromodError(name + ": shipsPerRate asks for " + count.dump() + " ships of rate " + rate + ", but the set has " +
+                                  std::to_string(pools[rate].size()) + "; raise copiesPerShip or use more rates");
+            }
+        profile["slotsByRate"] = slots;
+    }
+    if (truthy(get(spec, "autoCap", json(false)))) {
+        json open = profile;
+        open["teamCap"] = 1000000;
+        open.erase("brSpread");
+        const BrLimits fit = fitting_limits(rules, name, pools, DraftValidator(open));
+        profile["teamCap"] = static_cast<double>(fit.cap) / 1e6;
+        if (!spec.contains("brSpread") || !truthy(get(spec, "ownSpread", json(false)))) {
+            profile.erase("brSpread");
+            if (fit.floor > 0 && fit.floor < fit.cap) profile["brSpread"] = static_cast<double>(fit.cap - fit.floor) / 1e6;
+        }
+        return std::make_shared<DraftValidator>(profile);
+    }
     auto validator = std::make_shared<DraftValidator>(profile, spec.at("mode").get<std::string>());
-    if (validator->lineups.empty())
-        throw PromodError(name + ": no legal team " + spec.at("mode").get<std::string>() + " " +
-                          python_str(spec.at("teamCap")) + " BR");
+    if (!validator->completion().feasible) {
+        std::string why = name + ": no legal team " + spec.at("mode").get<std::string>() + " " + python_str(spec.at("teamCap")) + " BR";
+        if (spec.contains("teamSize")) {
+            // A host's own size: say which team BR would do.
+            const auto [least, most] = validator->br_range();
+            why += "; " + std::to_string(validator->team_size()) + " ships total " + python_str(json(static_cast<double>(least) / 1e6)) +
+                   " to " + python_str(json(static_cast<double>(most) / 1e6)) + " BR: change teamCap (and brSpread)";
+        }
+        throw PromodError(why);
+    }
     return validator;
+}
+
+json grown_set(const json& spec, const std::string& name, long long size) {
+    json out = spec;
+    out["teamSize"] = size;
+    out["autoCap"] = true;
+    out.erase("ownSpread");
+    if (spec.contains("anyRate")) {
+        out["anyRate"] = size;
+        return out;
+    }
+    std::map<std::string, long long> own;
+    const long long usual[] = {2, 2, 1};
+    if (spec.contains("shipsPerRate"))
+        for (const auto& [rate, count] : spec.at("shipsPerRate").items()) own[rate] = count.get<long long>();
+    else
+        for (std::size_t i = 0; i < 3; ++i) own[rate_text(spec.at("rates").at(i))] = usual[i];
+    long long had = 0;
+    for (auto it = own.begin(); it != own.end();) {
+        had += it->second;
+        it = it->second ? std::next(it) : own.erase(it);
+    }
+    // The mixes of the client's Offline / LAN page (LocalRules.cs Steps): one more ship is one more step.
+    static const std::map<std::string, std::vector<int>> kSteps{
+        {"line", {1, 2, 3, 1, 2, 3, 3, 3, 4, 4, 4, 4, 3}},
+        {"frigates", {3, 4, 5, 3, 4, 5, 5, 5, 4, 5, 3, 4, 5}},
+        {"coastal", {5, 6, 7, 5, 6, 5, 6, 7, 6, 7, 5, 6, 7}}};
+    const auto mix = [&](long long ships) {
+        std::map<std::string, long long> made;
+        if (const auto steps = kSteps.find(name); steps != kSteps.end())
+            for (long long i = 0; i < ships; ++i) ++made[std::to_string(steps->second[static_cast<std::size_t>(i) % steps->second.size()])];
+        return made;
+    };
+    std::map<std::string, long long> made = own;
+    if (own == mix(had)) made = mix(size);
+    else  // the host's own mix: each new ship goes to the rate that is furthest behind its share
+        for (long long i = had; i < size; ++i) {
+            std::string best;
+            for (const auto& [rate, share] : own)
+                if (best.empty() || share * (made[best] + 1) > own[best] * (made[rate] + 1)) best = rate;
+            ++made[best];
+        }
+    if (!out.contains("places")) out["places"] = spec.at("rates");
+    out["shipsPerRate"] = made;
+    out["rates"] = json::array();
+    for (const auto& [rate, count] : made) out["rates"].push_back(std::stoll(rate));
+    return out;
+}
+
+std::set<std::string> bannable_hulls(const DraftValidator& validator, const json& rules, const std::optional<std::string>& mode) {
+    const json rule = ban_rule(rules, mode);
+    std::vector<long long> rates;
+    for (const auto& [preset, ship] : validator.ships) rates.push_back(py_int(ship.at("rate")));
+    std::sort(rates.begin(), rates.end());
+    rates.erase(std::unique(rates.begin(), rates.end()), rates.end());
+    std::set<std::string> classes;
+    if (rule.contains("classes"))
+        for (const json& c : rule["classes"]) classes.insert(c.get<std::string>());
+    else
+        classes = {"largest", "middle", "smallest"};
+    const char* names[] = {"largest", "middle", "smallest"};
+    std::map<std::string, long long> pool;
+    for (const auto& [preset, ship] : validator.ships) {
+        const long long rate = py_int(ship.at("rate"));
+        const auto at = mode ? place_index(rules.at("sets").at(*mode), rate)
+                             : std::min<std::size_t>(static_cast<std::size_t>(std::find(rates.begin(), rates.end(), rate) - rates.begin()), 2);
+        if (classes.count(names[at])) pool[preset] = br_value(ship.at("br")).micros;
+    }
+    std::set<std::string> out;
+    std::vector<long long> values;
+    values.reserve(pool.size());
+    for (const auto& [preset, br] : pool) values.push_back(br);
+    std::sort(values.rbegin(), values.rend());
+    const long long count = rule.contains("topCount")
+                                ? py_int(rule["topCount"])
+                                : static_cast<long long>(std::ceil(static_cast<double>(values.size()) *
+                                                                   py_float(get(rule, "upperShare", json(1)))));
+    // More bans than any set of ours has need more ships to ban than its usual
+    // places, and a host's own rates may leave none of those: any ship, then.
+    if (mode && ((values.empty() && rules.at("sets").at(*mode).contains("shipsPerRate")) || py_int(get(rule, "perTeam", json(1))) > 2)) {
+        for (const auto& [preset, ship] : validator.ships) out.insert(preset);
+        return out;
+    }
+    if (values.empty()) throw PromodError("no hull can be banned in this set");
+    const long long cut = values[static_cast<std::size_t>(std::min<long long>(static_cast<long long>(values.size()),
+                                                                              std::max<long long>(1, count)) - 1)];
+    for (const auto& [preset, br] : pool)
+        if (br >= cut) out.insert(preset);
+    return out;
+}
+
+DraftStrength draft_strength(const DraftValidator& validator, const json& rules, const std::string& mode) {
+    DraftStrength out;
+    out.sameness = validator.sameness();
+    const auto bans = static_cast<std::size_t>(2 * std::min(validator.ban_rounds, static_cast<long long>(py_int(ban_rule(rules, mode).at("perTeam")))));
+    if (!bans) return out;
+    const std::set<std::string> pool = bannable_hulls(validator, rules, mode);
+    const std::vector<std::string> hulls(pool.begin(), pool.end());
+    // A fixed sample of ban rounds: the start of the server is no place to try them all.
+    // How alike the teams are takes longer to count than whether there is one.
+    constexpr int kSamples = 400, kCompared = 24;
+    Rng rng("draft strength");
+    double same = 0;
+    int blocked = 0, compared = 0;
+    for (int i = 0; i < kSamples; ++i) {
+        std::vector<std::string> drawn = rng.shuffled(hulls);
+        drawn.resize(std::min(drawn.size(), bans));
+        if (!validator.lineups_without(drawn)) ++blocked;
+        else if (compared < kCompared) same += validator.sameness(drawn), ++compared;
+    }
+    out.sameness = compared ? same / compared : 1;
+    out.blocked = static_cast<double>(blocked) / kSamples;
+    return out;
 }
 
 json ban_preview(const DraftValidator& validator, const std::array<std::string, 2>& nominations,
@@ -348,7 +712,8 @@ json ban_preview(const DraftValidator& validator, const std::array<std::string, 
                 {"feasible", result.feasible && distinct},
                 {"reason", !distinct ? "Choose two different hulls: each team must use a distinct shared ban."
                            : result.feasible ? ""
-                                             : "Both teams need five ships in 2/2/1 " + rule + " " + validator.cap.text +
+                                             : "Both teams need " + (validator.team_size() == 5 ? "five" : std::to_string(validator.team_size())) +
+                                                   " ships in " + validator.shape() + " " + rule + " " + validator.cap.text +
                                                    " BR; these bans leave no legal completion."},
                 {"startingCompletions", validator.lineups_without(prior)},
                 {"remainingCompletions", validator.lineups_without(bans)},
@@ -375,40 +740,10 @@ RoundDraft::RoundDraft(std::shared_ptr<const DraftValidator> validator_, const j
                        const std::string& seed, double now, const std::optional<std::string>& mode)
     : validator(std::move(validator_)), rng(seed) {
     team_size = validator->team_size();
-    json rule = mode ? get(rules.at("sets").at(*mode), "bans", json()) : json();
-    if (rule.is_null()) {
-        rule = get(rules, "banPool", json::object());
-        rule["perTeam"] = rules.at("sharedBansPerTeam");
-    }
-    ban_rounds = py_int(rule.at("perTeam"));
-    std::vector<long long> rates;
-    for (const auto& [preset, ship] : validator->ships) rates.push_back(py_int(ship.at("rate")));
-    std::sort(rates.begin(), rates.end());
-    rates.erase(std::unique(rates.begin(), rates.end()), rates.end());
-    std::set<std::string> classes;
-    if (rule.contains("classes"))
-        for (const json& c : rule["classes"]) classes.insert(c.get<std::string>());
-    else
-        classes = {"largest", "middle", "smallest"};
-    const char* names[] = {"largest", "middle", "smallest"};
-    std::map<std::string, long long> pool;
-    for (const auto& [preset, ship] : validator->ships) {
-        const auto at = std::find(rates.begin(), rates.end(), py_int(ship.at("rate"))) - rates.begin();
-        if (classes.count(names[std::min<long long>(at, 2)])) pool[preset] = br_value(ship.at("br")).micros;
-    }
-    std::vector<long long> values;
-    values.reserve(pool.size());
-    for (const auto& [preset, br] : pool) values.push_back(br);
-    std::sort(values.rbegin(), values.rend());
-    const long long count = rule.contains("topCount")
-                                ? py_int(rule["topCount"])
-                                : static_cast<long long>(std::ceil(static_cast<double>(values.size()) *
-                                                                   py_float(get(rule, "upperShare", json(1)))));
-    if (values.empty()) throw PromodError("no hull can be banned in this set");
-    const long long cut = values[static_cast<std::size_t>(std::min<long long>(static_cast<long long>(values.size()),
-                                                                              std::max<long long>(1, count)) - 1)];
-    for (const auto& [preset, br] : pool)
-        if (br >= cut) bannable.insert(preset);
+    at_once = (team_size + 4) / 5;
+    free_pick = mode && get(rules.at("sets").at(*mode), "pickMode", json("draft")) == json("free");
+    ban_rounds = free_pick ? 0 : std::min(validator->ban_rounds, static_cast<long long>(py_int(ban_rule(rules, mode).at("perTeam"))));
+    if (ban_rounds) bannable = bannable_hulls(*validator, rules, mode);
     seconds = rules.at("phaseSeconds");
     hidden_bans = get(rules, "hiddenBans", json(false)).get<bool>();
     captain_bans = get(rules, "banner", json("rotating")) == json("captain");
@@ -422,7 +757,8 @@ RoundDraft::RoundDraft(std::shared_ptr<const DraftValidator> validator_, const j
     deadline = now + phase_seconds("bans");
     if (!ban_rounds) {
         phase = "picks";
-        pick_deadline = {now + phase_seconds("pick"), now + phase_seconds("pick")};
+        free_deadline = now + get(seconds, "freePick", json(kFreePickSeconds)).get<double>();
+        for (int team = 0; team < 2; ++team) open_turns(team, now);
     }
 }
 
@@ -437,14 +773,25 @@ long long RoundDraft::pick_limit() const {
 }
 
 bool RoundDraft::picking(std::optional<int> team) const {
+    if (free_pick) return phase == "picks" && team;
     return phase == "picks" && team && static_cast<long long>(picks[static_cast<std::size_t>(*team)].size()) < pick_limit();
 }
 
-double RoundDraft::seconds_left(double now, std::optional<int> team) const {
+double RoundDraft::seconds_left(double now, std::optional<int> team, const std::string& account) const {
     if (phase == "picks") {
+        if (free_pick) return std::max(0.0, free_deadline - now);
         double best = 0;
-        for (int t = 0; t < 2; ++t)
-            if (picking(t) && (!team || t == *team)) best = std::max(best, pick_deadline[static_cast<std::size_t>(t)] - now);
+        for (int t = 0; t < 2; ++t) {
+            if (team && t != *team) continue;
+            std::optional<double> soonest;  // the captain's own turn, else the first that ends
+            for (const std::string& who : pickers(t)) {
+                const auto by = pick_by.find(who);
+                if (by == pick_by.end()) continue;
+                if (who == account) return std::max(0.0, by->second - now);
+                soonest = std::min(soonest.value_or(by->second), by->second);
+            }
+            if (soonest) best = std::max(best, *soonest - now);
+        }
         return best;
     }
     if (phase == "loadout" && !fitting) {
@@ -518,15 +865,71 @@ void RoundDraft::settle_bans() {
 std::vector<std::string> RoundDraft::legal(int team) const { return validator->legal_picks(team, picks, bans); }
 
 std::optional<std::string> RoundDraft::picker(int team) const {
+    if (free_pick) return std::nullopt;
     const auto& order = pick_order[static_cast<std::size_t>(team)];
-    const std::size_t done = picks[static_cast<std::size_t>(team)].size();
-    return done < order.size() ? std::optional<std::string>(order[done]) : std::nullopt;
+    const auto next = std::find_if(order.begin(), order.end(), [&](const std::string& who) { return !turned.count(who); });
+    return next == order.end() ? std::nullopt : std::optional<std::string>(*next);
+}
+
+std::vector<std::string> RoundDraft::pickers(int team) const {
+    std::vector<std::string> out;
+    if (free_pick || !picking(team)) return out;
+    const auto t = static_cast<std::size_t>(team);
+    const auto room = static_cast<std::size_t>(std::min(at_once, pick_limit() - static_cast<long long>(picks[t].size())));
+    for (const std::string& who : pick_order[t]) {
+        if (out.size() >= room) break;
+        if (!turned.count(who)) out.push_back(who);
+    }
+    return out;
+}
+
+void RoundDraft::open_turns(int team, double now) {
+    for (const std::string& who : pickers(team)) pick_by.try_emplace(who, now + phase_seconds("pick"));
+}
+
+std::optional<long long> RoundDraft::picks_before(int team, const std::string& account) const {
+    if (free_pick || (phase != "bans" && phase != "picks") || turned.count(account)) return std::nullopt;
+    const auto now_ = pickers(team);
+    if (std::find(now_.begin(), now_.end(), account) != now_.end()) return 0;
+    long long ahead = 0;
+    for (const std::string& who : pick_order[static_cast<std::size_t>(team)]) {
+        // The captains of one turn pick in any order: the first of them done lets the next in.
+        if (who == account) return std::max<long long>(picking(team) ? 1 : 0, ahead - at_once + 1);
+        ahead += !turned.count(who);
+    }
+    return std::nullopt;
+}
+
+std::optional<double> RoundDraft::pick_wait(int team, const std::string& account, double now) const {
+    const auto before = picks_before(team, account);
+    if (!before || phase != "picks" || ban_round < ban_rounds) return std::nullopt;
+    if (!*before) return 0;
+    std::multiset<double> ends;
+    for (const std::string& who : pickers(team))
+        if (const auto by = pick_by.find(who); by != pick_by.end()) ends.insert(by->second);
+    double start = now;
+    for (long long i = 0; i < *before && !ends.empty(); ++i) {  // everyone ahead takes all their time
+        start = std::max(now, *ends.begin());
+        ends.erase(ends.begin());
+        ends.insert(start + phase_seconds("pick"));
+    }
+    return start - now;
 }
 
 std::string RoundDraft::ai_pick(int team) {
     std::vector<std::string> options = legal(team);
     if (options.empty()) throw PromodError("team " + std::to_string(team) + " has no legal pick left");
     rng.shuffle(options);
+    if (free_pick) {
+        // Most of a big team may be the AI's: ships near the BR left per seat
+        // make a sound fleet; the strongest first would end in the weakest hulls.
+        const auto& mine = picks[static_cast<std::size_t>(team)];
+        long long left_br = validator->cap.micros;
+        for (const std::string& p : mine) left_br -= br_value(validator->ships.at(p).at("br")).micros;
+        const long long share = left_br / std::max<long long>(1, team_size - static_cast<long long>(mine.size()));
+        const auto off = [&](const std::string& p) { return std::llabs(br_value(validator->ships.at(p).at("br")).micros - share); };
+        return *std::min_element(options.begin(), options.end(), [&](const auto& a, const auto& b) { return off(a) < off(b); });
+    }
     std::string best = options[0];
     long long best_br = br_value(validator->ships.at(best).at("br")).micros;
     for (const std::string& option : options) {  // max(): the first highest
@@ -536,9 +939,38 @@ std::string RoundDraft::ai_pick(int team) {
     return best;
 }
 
+DraftValidator::Picks RoundDraft::picks_without(const std::string& account) const {
+    DraftValidator::Picks out = picks;
+    const auto own = claims.find(account);
+    if (own == claims.end()) return out;
+    auto& mine = out[static_cast<std::size_t>(own->second.first)];
+    mine.erase(std::find(mine.begin(), mine.end(), own->second.second));
+    return out;
+}
+
+void RoundDraft::take_back(const std::string& account) {
+    const auto own = claims.find(account);
+    if (own == claims.end()) return;
+    const auto t = static_cast<std::size_t>(own->second.first);
+    const auto at = std::find(picks[t].begin(), picks[t].end(), own->second.second) - picks[t].begin();
+    picks[t].erase(picks[t].begin() + at);
+    pick_by_ai[t].erase(pick_by_ai[t].begin() + at);
+    claims.erase(own);
+}
+
 void RoundDraft::pick(int team, const std::string& account, const std::string& hull, double now) {
+    if (free_pick) {
+        if (phase != "picks") throw PromodError("the picks are over", client_text("team_not_picking"));
+        const auto options = validator->legal_picks(team, picks_without(account), bans);
+        if (std::find(options.begin(), options.end(), hull) == options.end())
+            throw PromodError("that ship cannot be picked now", client_text("ship_not_pickable"));
+        take_back(account);  // until the time is up a captain may change ship
+        do_pick(team, hull, now, false, account);  // the caller's tick ends the picks: it knows who sat down since the start
+        return;
+    }
     if (!picking(team)) throw PromodError("your team is not picking now", client_text("team_not_picking"));
-    if (picker(team) != account)
+    const auto turns = pickers(team);
+    if (std::find(turns.begin(), turns.end(), account) == turns.end())
         throw PromodError("wait for your turn: each captain picks his own ship in the drawn order", client_text("wait_turn_pick"));
     const auto options = legal(team);
     if (std::find(options.begin(), options.end(), hull) == options.end())
@@ -552,7 +984,10 @@ void RoundDraft::do_pick(int team, const std::string& hull, double now, bool ai,
     if (captain) claims[*captain] = {team, hull};
     picks[t].push_back(hull);
     pick_by_ai[t].push_back(ai);
-    pick_deadline[t] = now + phase_seconds("pick");
+    if (!captain || free_pick) return;
+    turned.insert(*captain);
+    pick_by.erase(*captain);
+    open_turns(team, now);
 }
 
 void RoundDraft::claim(int team, const std::string& account, const std::string& hull, double now) {
@@ -563,8 +998,9 @@ void RoundDraft::claim(int team, const std::string& account, const std::string& 
                                      : PromodError("you already chose your ship", client_text("ship_already_chosen"));
     if (std::find(picks[t].begin(), picks[t].end(), hull) == picks[t].end())
         throw PromodError("claim a ship your team drafted", client_text("claim_team_ship"));
-    for (const auto& [other, claimed] : claims)
-        if (claimed == std::make_pair(team, hull)) throw PromodError("a teammate already claimed that ship", client_text("ship_claimed"));
+    const auto free = free_hulls(team);
+    if (std::find(free.begin(), free.end(), hull) == free.end())
+        throw PromodError("a teammate already claimed that ship", client_text("ship_claimed"));
     do_claim(team, account, hull, now);
 }
 
@@ -574,13 +1010,25 @@ void RoundDraft::do_claim(int team, const std::string& account, const std::strin
     claim_deadline[static_cast<std::size_t>(team)] = now + phase_seconds("claim");
 }
 
-std::vector<std::string> RoundDraft::free_hulls(int team) const {
-    std::set<std::string> taken;
+std::vector<std::optional<std::string>> RoundDraft::captains(int team, const std::optional<Seats>& present) const {
+    std::map<std::string, std::vector<std::string>> by_hull;  // copies of a ship go to its captains in account order
     for (const auto& [account, claimed] : claims)
-        if (claimed.first == team) taken.insert(claimed.second);
+        if (claimed.first == team && (!present || seat_of(*present, account) == team)) by_hull[claimed.second].push_back(account);
+    std::map<std::string, std::size_t> given;
+    std::vector<std::optional<std::string>> out;
+    for (const std::string& p : picks[static_cast<std::size_t>(team)]) {
+        const auto& who = by_hull[p];
+        std::size_t& next = given[p];
+        out.push_back(next < who.size() ? std::optional<std::string>(who[next++]) : std::nullopt);
+    }
+    return out;
+}
+
+std::vector<std::string> RoundDraft::free_hulls(int team) const {
+    const auto taken = captains(team);
     std::vector<std::string> out;
-    for (const std::string& p : picks[static_cast<std::size_t>(team)])
-        if (!taken.count(p)) out.push_back(p);
+    for (std::size_t i = 0; i < taken.size(); ++i)
+        if (!taken[i]) out.push_back(picks[static_cast<std::size_t>(team)][i]);
     return out;
 }
 
@@ -623,6 +1071,7 @@ void RoundDraft::run_claims(double now, const Seats& present) {
 }
 
 void RoundDraft::release(const std::string& account) {
+    if (free_pick && phase == "picks") take_back(account);
     claims.erase(account);
     ready.erase(account);
     if (claim_order)
@@ -657,6 +1106,11 @@ void RoundDraft::tick(double now, const std::optional<Seats>& present) {
                     nominations[t] = ai_ban(team);
                     ban_by_ai[t] = true;
                 }
+                // Nothing left that may be banned: nobody waits for that.
+                if (!nominations[t] && std::none_of(bannable.begin(), bannable.end(), [&](const std::string& hull) { return ban_feasible(team, hull, true); })) {
+                    nominations[t] = "";
+                    ban_by_ai[t] = true;
+                }
             }
             if (!nominations[0] || !nominations[1]) return;
             settle_bans();
@@ -673,19 +1127,47 @@ void RoundDraft::tick(double now, const std::optional<Seats>& present) {
                 continue;
             }
             phase = "picks";
-            pick_deadline = {now + phase_seconds("pick"), now + phase_seconds("pick")};
+            pick_by.clear();
+            for (int team = 0; team < 2; ++team) open_turns(team, now);
+        } else if (phase == "picks" && free_pick) {
+            // Everyone picks at once, until all have or the time is up.
+            std::vector<std::string> gone;
+            for (const auto& [account, claimed] : claims)
+                if (absent(account, claimed.first)) gone.push_back(account);
+            for (const std::string& account : gone) take_back(account);
+            std::array<std::vector<std::string>, 2> open;
+            for (int team = 0; team < 2; ++team)
+                for (const std::string& account : present ? members_of(*present, team) : pick_order[static_cast<std::size_t>(team)])
+                    if (!claims.count(account)) open[static_cast<std::size_t>(team)].push_back(account);
+            if (now < free_deadline && !(open[0].empty() && open[1].empty())) return;
+            for (int team = 0; team < 2; ++team) {
+                const auto t = static_cast<std::size_t>(team);
+                for (const std::string& account : open[t])  // never more captains than ships, whoever is seated
+                    if (static_cast<long long>(picks[t].size()) < team_size) do_pick(team, ai_pick(team), now, true, account);
+                while (static_cast<long long>(picks[t].size()) < team_size) do_pick(team, ai_pick(team), now, true, std::nullopt);
+            }
+            phase = "loadout";
+            deadline = now + phase_seconds("loadout");
         } else if (phase == "picks") {
             bool waiting = false;
             for (int team = 0; team < 2; ++team) {
                 while (picking(team)) {
-                    const auto who = picker(team);
-                    if (who && absent(*who, team)) {
-                        auto& order = pick_order[static_cast<std::size_t>(team)];
-                        order.erase(std::find(order.begin(), order.end(), *who));  // he left: his turn goes on
+                    const auto turns = pickers(team);
+                    if (turns.empty()) {
+                        do_pick(team, ai_pick(team), now, true, std::nullopt);
                         continue;
                     }
-                    if (!who || now >= pick_deadline[static_cast<std::size_t>(team)]) {
-                        do_pick(team, ai_pick(team), now, true, who);
+                    const auto left = std::find_if(turns.begin(), turns.end(), [&](const std::string& who) { return absent(who, team); });
+                    if (left != turns.end()) {
+                        auto& order = pick_order[static_cast<std::size_t>(team)];
+                        order.erase(std::find(order.begin(), order.end(), *left));  // the next one's turn begins
+                        pick_by.erase(*left);
+                        open_turns(team, now);
+                        continue;
+                    }
+                    const auto late = std::find_if(turns.begin(), turns.end(), [&](const std::string& who) { return now >= pick_by.at(who); });
+                    if (late != turns.end()) {
+                        do_pick(team, ai_pick(team), now, true, *late);
                         continue;
                     }
                     waiting = true;
@@ -732,21 +1214,25 @@ json RoundDraft::public_view(const std::string& account, std::optional<int> team
         const auto ti = static_cast<std::size_t>(t);
         long long total = 0;
         for (const std::string& p : picks[ti]) total += br_value(validator->ships.at(p).at("br")).micros;
-        json claimed = json::object();
+        json claimed = json::object(), captains_ = json::array();
         for (const auto& [who, claim] : claims)
             if (claim.first == t) claimed[claim.second] = name_or(who, "?");
+        for (const auto& who : captains(t)) captains_.push_back(who ? name_or(who, "?") : json(nullptr));
         json order = json::array();
         for (const std::string& who : pick_order[ti]) order.push_back(name_or(who, "?"));
+        json turns = json::array();
+        for (const std::string& who : pickers(t)) turns.push_back(name_or(who, "?"));
         json counts = json::object();
-        for (const auto& [rate, quota] : validator->quotas) {
-            long long n = 0;
-            for (const std::string& p : picks[ti]) n += rate_text(validator->ships.at(p).at("rate")) == rate;
-            counts[rate] = n;
+        for (const auto& [rate, quota] : validator->quotas) counts[rate] = 0;
+        for (const std::string& p : picks[ti]) {
+            const std::string rate = rate_text(validator->ships.at(p).at("rate"));
+            counts[rate] = get(counts, rate, json(0)).get<long long>() + 1;
         }
         json by_ai = json::array();
         for (bool ai : pick_by_ai[ti]) by_ai.push_back(ai);
         teams.push_back({{"banner", banner[ti] ? name_or(banner[ti], nullptr) : json(nullptr)},
                          {"picker", picker(t) ? name_or(picker(t), nullptr) : json(nullptr)},
+                         {"pickers", turns},
                          {"pickOrder", order},
                          // Hidden bans: while they run, a captain sees their own
                          // team's nomination only; spectators see none.
@@ -760,7 +1246,8 @@ json RoundDraft::public_view(const std::string& account, std::optional<int> team
                          {"br", static_cast<double>(total) / 1e6},
                          {"remaining", static_cast<double>(validator->cap.micros - total) / 1e6},
                          {"counts", counts},
-                         {"claims", claimed}});
+                         {"claims", claimed},
+                         {"captains", captains_}});  // beside picks: a team may bring a ship twice
     }
     const auto own = claims.find(account);
     const bool loadout = phase == "loadout" && claim_order.has_value();
@@ -776,8 +1263,12 @@ json RoundDraft::public_view(const std::string& account, std::optional<int> team
     for (const auto& [rate, count] : validator->quotas) quotas[rate] = count;
     const bool you_ban = team && phase == "bans" && banner[static_cast<std::size_t>(*team)] == account &&
                          !nominations[static_cast<std::size_t>(*team)];
+    const auto before = team ? picks_before(*team, account) : std::nullopt;
+    const auto wait = team ? pick_wait(*team, account, now) : std::nullopt;
     json state = {{"phase", phase},
-                  {"secondsLeft", py_round(seconds_left(now, team), 1)},
+                  {"secondsLeft", py_round(seconds_left(now, team, account), 1)},
+                  {"picksBefore", before ? json(*before) : json(nullptr)},
+                  {"pickWait", wait ? json(py_round(*wait, 1)) : json(nullptr)},
                   {"choosing", loadout && !fitting},
                   {"youClaim", loadout && team && claimant[static_cast<std::size_t>(*team)] == account},
                   {"teams", teams},
@@ -794,7 +1285,10 @@ json RoundDraft::public_view(const std::string& account, std::optional<int> team
                   {"captainBans", captain_bans},
                   {"banOrder", interleaved ? "interleaved" : "first"},
                   {"youBan", you_ban},
-                  {"youPick", team && turn == team && picker(*team) == account}};
+                  {"pickMode", free_pick ? "free" : "draft"},
+                  {"teamSize", team_size},
+                  {"copiesPerShip", validator->copies},
+                  {"youPick", team && turn == team && (free_pick ? own == claims.end() : picking(team) && before == 0)}};
     if (you_ban) {
         const auto t = static_cast<std::size_t>(*team);
         // As ban_feasible() sees the other team's nomination: not at all while bans are hidden.
@@ -808,10 +1302,16 @@ json RoundDraft::public_view(const std::string& account, std::optional<int> team
         state["banOptions"] = kept->second.second;
     }
     if (turn) {
-        LegalKey key{validator.get(), *turn, picks, bans};
-        auto& kept = legal_[*turn];
-        if (kept.first != key) kept = {std::move(key), legal(*turn)};
-        state["legalPicks"] = kept.second;
+        // Free pick: the player may still change, so their own ship counts as not picked.
+        const DraftValidator::Picks others = free_pick ? picks_without(account) : picks;
+        LegalKey key{validator.get(), *turn, others, bans};
+        auto kept = legal_.find(key);
+        if (kept == legal_.end()) {
+            if (legal_.size() >= 64) legal_.clear();
+            std::vector<std::string> options = validator->legal_picks(*turn, others, bans);
+            kept = legal_.emplace(std::move(key), std::move(options)).first;
+        }
+        state["legalPicks"] = kept->second;
     }
     if (phase != "bans") {
         ImpactKey key{validator.get(), nominations, bans};

@@ -1,5 +1,7 @@
 #include "config.h"
 
+#include "auth.h"
+
 #include <cctype>
 #include <cstdlib>
 
@@ -103,6 +105,7 @@ void apply_ruleset(Config& config, const Ruleset& ruleset) {
     config.nostalgia_table = ruleset.files.at("nostalgia_sailing.tsv");
     // Optional in a ruleset: left out, the defaults in config.h.
     const auto optional = [&](const char* key, const json& fallback) { return v.contains(key) ? v.at(key) : fallback; };
+    config.auto_grow = optional("format.autoGrow", false).get<bool>();
     config.daylight_hold = optional("battle.daylight", "sweep").get<std::string>() == "hold";
     config.spawn_random = optional("battle.spawnRandom", true).get<bool>();
     config.spawn_distance_min = optional("battle.spawnDistanceMin", 400).get<double>();
@@ -235,6 +238,7 @@ Config load_config(const fs::path& path, const std::optional<fs::path>& ruleset_
         config.allow_preview = to_bool(server.get("allow_preview", "on"), "allow_preview");
         config.visitors_watch = to_bool(server.get("visitors_watch", "off"), "visitors_watch");
         config.network_only = to_bool(server.get("network_only", "off"), "network_only");
+        config.networks = split_list(server.get("networks", ""));
         config.maps = split_list(server.get("maps", ""));
         config.masters = split_list(master.get("urls", ""));
         config.update_auto = trim(update.get("auto", config.update_auto));
@@ -264,11 +268,12 @@ Config load_config(const fs::path& path, const std::optional<fs::path>& ruleset_
 }
 
 void validate(const Config& config) {
+    for (const std::string& network : config.networks) parse_network(network);
     if (config.port < 1 || config.port > 65535 || config.admin_port < 0 || config.admin_port > 65535)
         throw PromodError("port must be 1-65535");
     if (!config.public_ip.empty() && !literal_ipv4(config.public_ip))
         throw PromodError("public_ip must be a literal IPv4 address (the game client needs one)");
-    if (config.min_per_team < 1 || config.min_per_team > 5) throw PromodError("min_per_team must be 1-5");
+    if (config.min_per_team < 1 || config.min_per_team > 25) throw PromodError("min_per_team must be 1-25");
     if (config.max_players < 2 || config.max_players > 64) throw PromodError("max_players must be 2-64");
     if (config.players_per_ip < 0 || config.players_per_ip > 64) throw PromodError("players_per_ip must be 0-64 (0: no limit)");
     if (config.ready_up_timeout < 0 || config.ready_up_timeout > 3600)

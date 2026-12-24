@@ -60,6 +60,9 @@ export defines_s="${defines[*]}"
 compile() {
     local source_path="$1" name object
     local includes=(-I"$third/json" -I"$third/httplib" -I"$third/sqlite" -I"$third/zlib" -I"$third/doctest")
+    local path_flags=(-ffile-prefix-map="$here"=server/lobby)
+    # Tests use __FILE__ to find fixtures under Wine; the test binary is not shipped.
+    [[ "$source_path" == "$here/tests/"* ]] && path_flags=()
     name="$(basename "$(dirname "$source_path")")_$(basename "${source_path%.*}")"
     object="$build/$name.o"
     if [[ -f "$object" && ! "$source_path" -nt "$object" ]] &&
@@ -68,8 +71,8 @@ compile() {
     fi
     # shellcheck disable=SC2086
     case "$source_path" in
-        *.c)   "$cc" -O2 -w $defines_s -c "$source_path" -o "$object" ;;
-        *.cpp) "$cxx" -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-uninitialized $defines_s "${includes[@]}" \
+        *.c)   "$cc" -O2 -w "${path_flags[@]}" $defines_s -c "$source_path" -o "$object" ;;
+        *.cpp) "$cxx" -std=c++17 -O2 "${path_flags[@]}" -Wall -Wextra -Wno-unused-parameter -Wno-maybe-uninitialized $defines_s "${includes[@]}" \
                    -c "$source_path" -o "$object" ;;
     esac
 }

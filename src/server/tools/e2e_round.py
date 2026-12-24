@@ -44,7 +44,7 @@ sys.path.insert(0, str(SERVER / 'tools'))
 
 from lobby_process import Lobby  # noqa: E402
 
-PROTOCOL = 3
+PROTOCOL = 4
 RULES = json.loads((SERVER / 'data' / 'draft_rules.json').read_text(encoding='utf-8'))
 SECONDS = RULES['phaseSeconds']
 INTERMISSION = 3
@@ -109,7 +109,8 @@ class Failure(Exception):
 class Captain:
     def __init__(self, lobby, name, ip, team, acts, key=None):
         self.lobby, self.name, self.ip, self.team, self.acts = lobby, name, ip, team, acts
-        status, reply, _ = lobby.request('POST', '/promod/join', dict(protocol=PROTOCOL, name=name, flag=0, key=key or f'e2e-{name}-key-0000'),
+        status, reply, _ = lobby.request('POST', '/promod/join', dict(protocol=PROTOCOL, battleSizes=True, name=name, flag=0,
+                                                                      key=key or f'e2e-{name}-key-0000'),
                                          ip=ip)
         if status != 200 or not reply.get('ok'):
             raise Failure(f'{name} could not join: {status} {reply}')
@@ -322,11 +323,11 @@ def run(lobby, folder):
         rounds = draft.get('banRounds', 1) if phase == 'draft-bans' else 1
         if now - entered > budget(phase, rounds):
             raise Failure(f'{phase} ran {now - entered:.0f} s, over its {budget(phase, rounds)} s')
-        if phase == 'fitting' and not states[1]['draft'].get('ready'):
+        if phase_of(states[1]) == 'fitting' and not states[1]['draft'].get('ready'):  # Bea's own state: she readies by it, below
             hull = states[1]['draft']['ownClaim']
             bea.expect_ok(bea.call('fit', preset=hull, wood='fast'), 'wood')
             opponent = ana.state()['draft']['teams'][1]
-            if opponent['woods'][hull] != 'fast' or opponent['br'] != draft['teams'][1]['br']:
+            if opponent['woods'][hull] != 'fast' or opponent['br'] != states[1]['draft']['teams'][1]['br']:
                 raise Failure(f'public wood missing or BR changed: {opponent}')
         if phase == 'active' and states[0]['slots']:
             if {r['name']: r.get('wood') for r in states[0]['slots']} != {'Ana': 'broadside', 'Bea': 'fast'}:

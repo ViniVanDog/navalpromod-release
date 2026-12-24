@@ -29,7 +29,9 @@ Engagement engagement_rules(const json& rules);
 constexpr double kFileReadSeconds = 0.5;  // snapshot() and result() read a file again at least this often
 constexpr double kNoticeSeconds = 20;  // after a battle goes active, so the captains have spawned
 constexpr double kListenerStartSeconds = 120;  // fresh battle server: load data, then ack
-constexpr double kMapSwitchSeconds = 8;        // running one: switch to the next roster
+constexpr double kMapSwitchSeconds = 8;        // running one: switch to the next roster, of five a side
+// A bigger battle has more ships to load: 28 s at most for 25 a side.
+constexpr double map_switch_seconds(std::size_t ships) { return kMapSwitchSeconds + (ships > 10 ? .5 * static_cast<double>(ships - 10) : 0); }
 constexpr double kSessionIdleSeconds = 60;     // a client polls state every 0.75-2 s
 constexpr std::size_t kProfileHulls = 200;
 constexpr std::size_t kProfilePerks = 32;
@@ -79,6 +81,7 @@ struct Player {
     bool in_battle = false;
     long long battle_seq = 0;  // increases each time the client must (re)enter the battle
     long long joined = 0;      // join order (Python's session dict order)
+    std::optional<std::string> careers;  // the slots' careers this client says it holds (state_reply); none: a client that asks for them each time
     // The player's saved loadouts, kept on their own PC and sent at join:
     // hull preset -> fitting (guns and upgrades). With per_ship the fitting
     // also holds that ship's own books and perks; an older client has them
@@ -175,6 +178,8 @@ struct PromodOptions {
     std::map<std::string, ItemScales> item_scales;  // battle set -> the ruleset's item values
     long long min_per_team = 5;
     bool ready_up = false;  // ruleset format.readyUp
+    bool auto_grow = false;  // ruleset format.autoGrow: teams follow the players connected
+    long long max_players = 16;  // see Config::max_players: how far they may grow
     double ready_up_timeout = 120;  // see Config::ready_up_timeout; 0: never
     std::string instance_id = "promod", sailing_model = "nostalgia";
     std::shared_ptr<const Economy> economy;  // default: Economy::load()
@@ -256,6 +261,23 @@ public:
     std::function<double()> clock = monotonic;
     std::function<std::string(std::size_t)> hex_token = token_hex, url_token = token_urlsafe;
 
+    // -- battle size (the ruleset's teamSize, shipsPerRate, copiesPerShip and pickMode)
+    long long team_size(const std::optional<std::string>& mode = std::nullopt) const;  // ships per team, this round's set by default
+    // The teams the next round of a set gets (format.autoGrow): as many as it
+    // takes for everyone here, between the host's own size and half the slots.
+    // The size of a round never changes once its draft has begun.
+    bool auto_grow = false;
+    long long max_players = 16;
+    long long most_ships(const std::string& mode) const;  // per team, grown as far as it goes
+    long long seats_open() const;  // per team, for a captain who sits down now
+    void grow();
+    long long captains_needed() const;  // per team to start a round: min_per_team, at most a full team
+    long long most_captains_needed() const;  // the same, for the set of the rotation that needs the most
+    // 5 a side, one of each ship, drafted: what clients before 0.1.2 show.
+    bool standard_battles();
+    json outcome();
+    void check_draft(const std::string& mode, const json& arena);  // throws when it cannot be drafted, warns when it is weak
+
     // -- catalogue
     json pool(const std::string& mode, const json& arena) const;
     std::shared_ptr<const DraftValidator> validator(const std::string& mode, const json& arena);
@@ -306,6 +328,11 @@ public:
     void expire(double now);
     Player* player(const std::string& token, const std::optional<std::string>& address = std::nullopt);
     std::map<std::string, int> present() const;
+    // The next set may have smaller teams than the seats taken in the last
+    // round. Those over its size keep their seat and sit this round out: who
+    // sat out more often before sails first, then who joined first.
+    std::set<std::string> resting;
+    std::map<std::string, int> drafting() const;  // present() without them
     std::map<std::string, std::string> display_names() const;
     std::pair<long long, std::array<int, 2>> counts() const;
 
@@ -424,7 +451,11 @@ private:
         json presets;
         std::shared_ptr<const DraftValidator> validator;
     };
-    mutable std::map<std::pair<std::string, std::string>, std::shared_ptr<const PoolEntry>> pools_;
+    mutable std::map<std::tuple<std::string, std::string, long long>, std::shared_ptr<const PoolEntry>> pools_;  // set, arena, team size
+    std::set<std::tuple<std::string, std::string, long long>> no_team_;  // sizes that arena has no legal team of
+    json own_sets_;  // the host's sets as written, before any growth
+    long long wanted_ships() const;
+    std::shared_ptr<const PoolEntry> resize(const std::string& mode, const json& arena, long long size);
     std::shared_ptr<const PoolEntry> pool_entry(const std::string& mode, const json& arena);
     mutable std::map<std::string, json> item_scales_json_;
     std::optional<std::map<std::string, std::string>> ship_names_;
@@ -437,7 +468,7 @@ private:
     struct ReplyBase {
         // -- inputs
         long long touched = 0;
-        std::string phase, phase_name, mode, generation, failure, failure_id, sailing_model;
+        std::string phase, phase_name, mode, generation, failure, failure_id, sailing_model, careers_key;
         std::vector<std::string> failure_args;
         std::size_t index = 0;
         std::optional<json> state;      // the battle state read (phases that read it)
@@ -448,7 +479,7 @@ private:
         std::vector<std::pair<std::string, std::string>> sessions;  // (account, name) in token order
         std::map<std::string, int> seats;
         std::map<std::string, std::string> names, round_woods;
-        long long min_per_team = 0, engage_seconds = 0;
+        long long min_per_team = 0, engage_seconds = 0, team_size = 0;
         bool ready_up = false;
         // -- built (parts are made on first use, with the lock held, then only read)
         std::shared_ptr<const SharedReply> shared;  // no teams, slots, roundResult or per-client fields
@@ -456,11 +487,17 @@ private:
         json rows;    // the slots, careers in, nobody's idle timer hidden
         std::array<int, 2> seated{0, 0};
         std::map<std::pair<bool, bool>, std::shared_ptr<const ReplyPart>> team_lists;  // by each team's canSeat
-        std::shared_ptr<const ReplyPart> all_rows;  // rows as the results show them
-        std::map<std::optional<int>, std::shared_ptr<const ReplyPart>> slots;          // rows as one team (or nobody) sees them
+        // By who sees them (a team, or nobody: -1; the results show all: 2) and whether that client holds the careers.
+        std::map<std::pair<int, bool>, std::shared_ptr<const ReplyPart>> slots;
         std::map<std::optional<int>, std::shared_ptr<const ReplyPart>> round_results;  // the round summary as one team sees it
     };
     std::unique_ptr<ReplyBase> reply_base_;
+    json careers_ = json::object();  // the slots' careers as last sent, by name; careers_serial_ counts the changes
+    long long careers_serial_ = 0;
+    std::map<std::string, long long> times_rested_;  // account -> rounds sat out while here
+    std::vector<std::string> by_turn_to_sail(int team) const;
+    void choose_resting();
+    void relieve();  // a captain left the draft: one who sat out takes the place
     long long reply_base_builds_ = 0, touched_ = 0;
     bool reply_base_current(const ReplyBase& base, const std::optional<json>& state, long long result_serial,
                             const std::string& phase_name) const;
@@ -478,7 +515,8 @@ private:
     void concede(const std::string& account, const json& vote, const std::optional<json>& state,
                  std::unique_lock<std::recursive_mutex>& guard);
     void mercy(const std::optional<json>& state, std::unique_lock<std::recursive_mutex>* guard);
-    std::map<std::pair<std::string, std::vector<std::string>>, std::shared_ptr<const DraftValidator>> validators_;
+    std::map<std::tuple<std::string, long long, std::vector<std::string>>, std::shared_ptr<const DraftValidator>> validators_;
+    std::set<std::pair<std::string, const DraftValidator*>> judged_;  // drafts check_draft has looked at
     bool closed_ = false;
     std::string refused_result_;  // the generation whose result was refused (logged once)
     std::atomic<bool> command_busy_{false};  // a battle command waits for its ack (one at a time)

@@ -88,7 +88,8 @@ namespace Promod.Client
             Check("the raw key never appears in the join body", false, wire.Contains(raw));
             Check("the join body's key is 64 lower-case hex (the lobby's key_valid)", true,
                   body.Value<string>("key").Length == 64 && ArenaPack.ValidSha(body.Value<string>("key")));
-            Check("protocol 3 (the lobby refuses 2)", 3, body.Value<int>("protocol"));
+            Check("protocol 4 (the lobby refuses 3: 0.1.1)", 4, body.Value<int>("protocol"));
+            Check("a 0.1.1 server is older", "older Promod server", Version.Incompatible(new JObject { ["protocol"] = 3 }, null));
             Check("a protocol 2 server is older", "older Promod server", Version.Incompatible(new JObject { ["protocol"] = 2 }, null));
 
             string folder = Path.Combine(Path.GetTempPath(), "promod-identity-" + Guid.NewGuid().ToString("N"));

@@ -143,11 +143,11 @@ namespace Promod.Client
     }
 
     // A lobby state (or equipment answer) as it arrives: the panel and the
-    // IMGUI lobby walk it every frame, so its lists are cut to what a 5 v 5
+    // IMGUI lobby walk it every frame, so its lists are cut to what a 25 v 25
     // lobby can have, and nothing nests deeper than a real state does.
     internal static class LobbyState
     {
-        public const int MaxSlots = 32, MaxTeams = 2, MaxList = 256, MaxProperties = 512, MaxDepth = 12, MaxString = 4096;
+        public const int MaxSlots = 64, MaxTeams = 2, MaxList = 256, MaxProperties = 512, MaxDepth = 12, MaxString = 4096;
 
         public static JObject Clean(JObject state)
         {

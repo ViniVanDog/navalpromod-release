@@ -43,7 +43,9 @@ namespace Promod.Client
         public Action<string> Failed;            // an action or poll failed (error)
         public string FailedAction;              // the action of the call that last failed; null for a poll (read in Failed)
         public Action<JObject> StateReplied;     // a new lobby state
-        public Action<JObject> EquipmentReplied; // fittings and perks: the panel's, not the lobby state
+        // Fittings and perks: the panel's, not the lobby state. With the call it answers: the player's
+        // loadouts learn only what that call asked for (Profile.Learn).
+        public Action<JObject, JObject> EquipmentReplied;
         public Action<string> Ended;             // the server ended the session (why)
 
         private bool busy;
@@ -56,6 +58,7 @@ namespace Promod.Client
         private readonly List<Leaving> leaving = new List<Leaving>();   // sessions left, each waiting on the call it had out
         private double nextPoll;
         private int enteredSeq;
+        private SlotCareers careers = new SlotCareers();
 
         // An HTTP answer as the client reads it: a JSON body, an error when the
         // body says ok:false or is not JSON ("HTTP <status>"). The error is the
@@ -82,6 +85,7 @@ namespace Promod.Client
         {
             JObject body = new JObject();
             body["protocol"] = Version.Protocol;
+            body["battleSizes"] = true;   // shows teams of any size, repeated ships and free pick
             if (!string.IsNullOrEmpty(gameBuild)) body["gameBuild"] = gameBuild;
             body["name"] = name;
             body["flag"] = flag;
@@ -120,6 +124,7 @@ namespace Promod.Client
                 State = null;
                 Error = string.Empty;
                 enteredSeq = 0;
+                careers = new SlotCareers();
                 nextPoll = 0;
                 busy = false;
                 queued.Clear();
@@ -173,7 +178,7 @@ namespace Promod.Client
         // A fit still out or waiting is not lost: it goes with the old session's
         // token, its answer comes to late (the player's loadouts learn from it),
         // and the leave follows the last of them. Nothing here waits on them.
-        public void End(Action<JObject> late = null)
+        public void End(Action<JObject, JObject> late = null)
         {
             if (Token != null)
             {
@@ -206,7 +211,7 @@ namespace Promod.Client
         {
             public string Url, Token;
             public List<JObject> Fits;
-            public Action<JObject> Late;
+            public Action<JObject, JObject> Late;   // the answer, and the call it answers
             public JObject Waiting;   // the call that was out at End
 
             public void Next(Post post)
@@ -216,15 +221,15 @@ namespace Promod.Client
                 Fits.RemoveAt(0);
                 post(Url + "/promod/call", fit, Token, delegate(JObject reply, string error, int status)
                 {
-                    Answered(reply, error);
+                    Answered(fit, reply, error);
                     Next(post);
                 });
             }
 
             // A refused fit (an error, ok:false) is not learnt.
-            public void Answered(JObject reply, string error)
+            public void Answered(JObject asked, JObject reply, string error)
             {
-                if (error == null && reply != null && reply["equipment"] != null && Late != null) Late(LobbyState.CleanInPlace(reply));
+                if (error == null && reply != null && reply["equipment"] != null && Late != null) Late(LobbyState.CleanInPlace(reply), asked);
             }
         }
 
@@ -331,6 +336,10 @@ namespace Promod.Client
             return null;
         }
 
+        // Out of the battle last entered. Its number goes along: the server may have
+        // handed over the next one meanwhile, and that one is not left.
+        public void Left() { Act("left", new JObject(new JProperty("seq", enteredSeq))); }
+
         public BattleTicket Enter(JObject battle)
         {
             JArray centre = battle["terrainCentre"] as JArray;
@@ -387,6 +396,7 @@ namespace Promod.Client
             string phase = State != null ? State.Value<string>("phase") ?? string.Empty : string.Empty;
             nextPoll = now() + (phase == "active" ? 2.0 : phase.StartsWith("draft", StringComparison.Ordinal) || phase == "loadout" ? 0.75 : 1.0);
             string sent = Token;
+            data["careers"] = careers.Key;
             post(Url + "/promod/call", data, Token, delegate(JObject reply, string error, int status)
             {
                 if (sent != Token)   // an older session's answer
@@ -396,7 +406,7 @@ namespace Promod.Client
                     {
                         Leaving left = leaving[at];
                         leaving.RemoveAt(at);
-                        if (Kept(data)) left.Answered(reply, error);
+                        if (Kept(data)) left.Answered(data, reply, error);
                         left.Next(post);
                     }
                     return;
@@ -444,14 +454,47 @@ namespace Promod.Client
                 reply = LobbyState.CleanInPlace(reply);   // just parsed and ours: cut in place, not copied every poll
                 if (reply["equipment"] != null)
                 {
-                    if (EquipmentReplied != null) EquipmentReplied(reply);
+                    if (EquipmentReplied != null) EquipmentReplied(reply, data);
                     return;
                 }
+                careers.Fill(reply);
                 State = reply;
                 string failure = Limits.Cut(Lang.Server(TextOf(reply["errorId"]), reply["errorArgs"] as JArray, TextOf(reply["error"])), Limits.MaxMessage);
                 if (!string.IsNullOrEmpty(failure)) Error = failure;
                 if (StateReplied != null) StateReplied(reply);
             });
+        }
+    }
+
+    // The slots' careers: most of a big battle's state, and they change once a
+    // round. Each call says which are held ("careers", the server's own key for
+    // them), and the server leaves those out; they are put back here.
+    internal sealed class SlotCareers
+    {
+        private const int MostKey = 100;
+        private readonly Dictionary<string, JToken> held = new Dictionary<string, JToken>();
+        public string Key = string.Empty;   // empty: none held, send them
+
+        public void Fill(JObject state)
+        {
+            JValue given = state["careers"] as JValue;
+            string key = given != null && given.Type == JTokenType.String ? (string)given : string.Empty;
+            if (key.Length > MostKey) key = string.Empty;
+            if (key != Key) { held.Clear(); Key = key; }
+            JArray rows = state["slots"] as JArray;
+            if (key.Length == 0 || rows == null) return;   // a server from before sends them each time
+            bool all = true;
+            foreach (JToken each in rows)
+            {
+                JObject row = each as JObject;
+                JValue name = row == null ? null : row["name"] as JValue;
+                if (name == null || name.Type != JTokenType.String) continue;
+                JToken career = row["career"], kept;
+                if (career != null) held[(string)name] = career;
+                else if (held.TryGetValue((string)name, out kept)) row["career"] = kept.DeepClone();
+                else all = false;
+            }
+            if (!all) { held.Clear(); Key = string.Empty; }   // one is missing: the next answer has them all
         }
     }
 
@@ -478,9 +521,10 @@ namespace Promod.Client
 
     internal static class Version
     {
-        public const string Text = "0.1.1";
+        public const string Text = "0.1.2";
         // 3: the join's "key" is the per-server key (Rules.ServerKey), not the profile's.
-        public const int Protocol = 3;
+        // 4: from 0.1.2. 0.1.1 and 0.1.2 don't play together: each side is told to update.
+        public const int Protocol = 4;
 
         // Why a server can't be joined from this client, or null.
         public static string Incompatible(JObject info, string gameBuild)

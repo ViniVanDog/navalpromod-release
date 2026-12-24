@@ -17,4 +17,10 @@ for rid in win-x64 linux-x64; do
     if [[ "$rid" == win-x64 ]]; then cp "$out/promod-install.exe" "$dist/promod-install-win-x64.exe"
     else cp "$out/promod-install" "$dist/promod-install-linux-x64"; fi
 done
+for installer in "$dist/promod-install-win-x64.exe" "$dist/promod-install-linux-x64"; do
+    if grep -aFq "$here" "$installer" || grep -aFq "$HOME" "$installer"; then
+        echo "installer contains a local build path: $installer" >&2
+        exit 1
+    fi
+done
 ls -l "$dist"

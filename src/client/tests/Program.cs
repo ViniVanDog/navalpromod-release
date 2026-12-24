@@ -27,8 +27,12 @@ namespace Promod.Client
             if ((args.Length == 4 || (args.Length == 6 && args[4] == "--admin-token")) && args[0] == "--lobby" && args[2] == "--admin")
                 return Live(args[1], args[3], args.Length == 6 ? args[5] : null);
             if (args.Length == 5 && args[0] == "--local-config") { PrintLocalConfig(args); return 0; }
+            if (args.Length == 1 && args[0] == "--local-options") { PrintLocalOptions(); return 0; }
+            if (args.Length == 3 && args[0] == "--local-random") { PrintLocalRandom(args); return 0; }
+            if (args.Length == 4 && args[0] == "--local-rules") { PrintLocalRules(args); return 0; }
             Escape();
             Local();
+            LocalSettings();
             LanGames();
             Leave();
             Countdown();
@@ -39,10 +43,13 @@ namespace Promod.Client
             ArenaCaching();
             SessionRules();
             FitsKeptAndLeaving();
+            CareersHeld();
+            CardsAndSeats();
             ProfileKeeping();
             OfficialSet();
             GameBuildAndCopy();
             ServerInfoAndRules();
+            BattleSizes();
             UpdateManifests();
             BrowserDecisions();
             Languages();
@@ -59,6 +66,12 @@ namespace Promod.Client
         // Esc: the game menu while the ship sails, the Promod panel after.
         private static void Escape()
         {
+            Check("a connection closed in the draft: the round is over", true, Rules.RoundOver("draft-picks", false));
+            Check("on the scoreboard", true, Rules.RoundOver("intermission", false));
+            Check("while the next battle loads", true, Rules.RoundOver("loading", false));
+            Check("the next battle is offered", true, Rules.RoundOver("active", true));
+            Check("in the running battle: really lost", false, Rules.RoundOver("active", false));
+            Check("no word from the server yet", false, Rules.RoundOver(null, false));
             Check("not a Promod battle", E.GameMenu, Rules.Escape(false, "active", true, true));
             Check("sailing", E.GameMenu, Rules.Escape(true, "active", true, true));
             Check("server alive, game says sunk", E.PromodPanel, Rules.Escape(true, "active", true, false));

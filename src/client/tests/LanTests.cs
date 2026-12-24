@@ -42,7 +42,8 @@ namespace Promod.Client
             Check("lan: too long refused", false, LanDiscovery.Parse(new byte[200], 200, out protocol, out port, out heardId));
 
             Check("lan: a private source", true, LanDiscovery.NetworkSource(IPAddress.Parse("192.168.1.20")));
-            foreach (string far in new[] { "203.0.113.5", "8.8.8.8", "127.0.0.1", "224.0.0.1", "255.255.255.255", "0.0.0.0", "::1", "fd00::1" })
+            foreach (string vpn in new[] { "25.1.2.3", "26.200.0.9", "100.64.0.1" }) Check("lan: a VPN's source: " + vpn, true, LanDiscovery.NetworkSource(IPAddress.Parse(vpn)));
+            foreach (string far in new[] { "24.0.0.1", "27.0.0.1", "203.0.113.5", "8.8.8.8", "127.0.0.1", "224.0.0.1", "255.255.255.255", "0.0.0.0", "::1", "fd00::1" })
                 Check("lan: not a network source: " + far, false, LanDiscovery.NetworkSource(IPAddress.Parse(far)));
 
             // The list: one row per game id, the packet's own address, at most MaxGames, gone once quiet.

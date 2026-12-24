@@ -12,7 +12,7 @@ namespace Promod.Client
     {
         private static readonly string[] Texts = { "version", "name", "motd", "region", "sailingModel", "phase",
                                                    "map", "mapId", "mode", "modeLabel", "gameBuild", "arenaPack", "updateAvailable" };
-        private static readonly string[] Wholes = { "protocol", "port", "players", "maxPlayers", "minPerTeam", "arenaPackBytes" };
+        private static readonly string[] Wholes = { "protocol", "port", "players", "maxPlayers", "minPerTeam", "teamSize", "arenaPackBytes" };
         private static readonly string[] Flags = { "password", "verifiedSteam", "readyUp" };
         public const int MaxText = 200, MaxChanged = 16;
 
@@ -81,6 +81,9 @@ namespace Promod.Client
             string label = rules != null ? rules.Value<string>("label") ?? rules.Value<string>("id") : info.Value<string>("sailingModel") ?? "";
             if (rules != null && rules.Value<bool>("modified")) label = Lang.T("browser.modified", label);
             else if (rules != null && official) label += " ✓";
+            // The battle size, where it is not the usual one.
+            int size = Rules.TeamSize(info);
+            if (size != Rules.StandardTeam) label += " · " + size + "v" + size;
             return label + (info.Value<bool?>("verifiedSteam") == true ? " · Steam" : "");
         }
 

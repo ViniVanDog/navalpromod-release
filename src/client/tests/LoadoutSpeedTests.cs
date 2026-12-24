@@ -40,7 +40,7 @@ namespace Promod.Client
             try
             {
                 Profile profile = Profile.Load();
-                Check("the fit is learnt", true, profile.Learn(before, after));
+                Check("the fit is learnt", true, profile.Learn(before, after, new JObject { ["preset"] = "Surprise", ["values"] = values }));
                 Check("into the slot that changed", "5", string.Join(",", profile.Fitted("Surprise", "modules").ConvertAll(i => i.ToString()).ToArray()));
                 Check("learning leaves the saving to the caller (SaveSoon)", false, profile.SavePending);
             }

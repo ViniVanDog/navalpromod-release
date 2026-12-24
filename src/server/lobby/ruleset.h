@@ -18,7 +18,7 @@ struct Ruleset {
     json values;                                // "section.key" -> value
     std::map<std::string, fs::path> files;      // rule file name -> the path used
     std::map<std::string, std::string> digests; // "ruleset.json" and each rule file -> sha256
-    json sets = json::object();   // battle set -> {teamCap, bansPerTeam, upgradeSlots, bookSlots, perkSlots, items}
+    json sets = json::object();   // battle set -> its values (kSetSchema in ruleset.cpp, and items)
     json items = json::object();  // item id -> effect ("*" every one) -> factor, every set
     std::string hash;
     bool modified = true;  // not a shipped ruleset, or differs from it
@@ -36,7 +36,7 @@ Ruleset load_ruleset(const std::string& id, const fs::path& root, const std::opt
                      const std::optional<fs::path>& extra = std::nullopt);
 
 // The rule files with the ruleset's values: phase timers, engagement and each
-// set's team cap and bans; each set's upgrade, book and perk slots. The items
+// set's battle size, team cap and bans; each set's upgrade, book and perk slots. The items
 // themselves (which books, perks, upgrades and guns) never change.
 json draft_with_values(json rules, const Ruleset& ruleset);
 json class_rules_with_values(json document, const Ruleset& ruleset);

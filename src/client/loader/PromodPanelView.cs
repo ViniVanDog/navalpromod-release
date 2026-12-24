@@ -58,6 +58,7 @@ namespace Promod.Client
         private readonly Text[] teamStats = new Text[2];
         private readonly Button[] seat = new Button[2];
         private readonly List<Button> watchButtons = new List<Button>();
+        private JObject keptDraft;                       // shown while the ships load (Rules.ShownDraft)
         private readonly string[] teamKeys = new string[2];   // what each team's cards were made from (RefreshTeams)
         private readonly List<Button>[] teamWatch = { new List<Button>(), new List<Button>() };
         private Button resume, spectate;
@@ -143,14 +144,14 @@ namespace Promod.Client
             }
             if (dead && !wasDead) visible = true;
             // A seated captain sees the draft open, wherever the panel was.
-            if (Phase != lastPhase && (Drafting || Phase == "loadout")) resultsWindow.SetActive(false);
+            if (Phase != lastPhase && Rules.NextRoundBegun(Phase)) resultsWindow.SetActive(false);
             if (Phase != lastPhase && Seat != null && (Phase == "draft-bans" || Phase == "loadout")) visible = true;
             if (value.Value<bool>("inBattle") && !inBattle) visible = true;   // nothing else is on screen
             wasInBattle = inBattle; wasDead = dead; lastPhase = Phase;
             full.SetActive(visible); mini.SetActive(!visible && !InBattle);
             PromodPanel.SyncBattleInput();
             if (!visible && careerPopup != null) careerPopup.SetActive(false);
-            title.text = Title(value) + "  /  " + value.Value<string>("map") + "  ·  " + ModeName(value).ToUpperInvariant();
+            title.text = Rules.Title(value) + "  /  " + value.Value<string>("map") + "  ·  " + ModeName(value).ToUpperInvariant();
             JToken teams = value["teams"];
             // Teams sail under no nation: each captain flies his own flag.
             for (int team = 0; team < 2; team++)
@@ -197,7 +198,7 @@ namespace Promod.Client
                 + ":" + value["ownSlot"] + ":" + value["watching"]
                 + ":" + value["seat"] + ":" + string.Join("|", teams.Select(t => t["captains"] == null ? "" : t["captains"].ToString()).ToArray()) + ":" + (Draft == null ? "" : Draft["teams"].ToString(Formatting.None));
             if (rosterKey != roster) { rosterKey = roster; if (visible) RefreshTeams(); }
-            string draftState = Draft == null ? "" : Phase + Draft["teams"].ToString(Formatting.None)
+            string draftState = Draft == null ? "" : Phase + Seat + Draft["teams"].ToString(Formatting.None)
                 + Draft["legalPicks"] + Draft["banOptions"] + Draft.Value<bool>("youPick") + Draft.Value<bool>("youBan");
             if (draftKey != draftState) { draftKey = draftState; if (Drafting) BuildDraftGrid(); }
             Status(pending, error); Update();
@@ -218,10 +219,12 @@ namespace Promod.Client
             string phase = Phase;
             notice.text = !string.IsNullOrEmpty(error) ? Limits.Cut(error, Limits.MaxMessage) : state == null ? Lang.T("lobby.connecting_to_promod")
                 : phase == "intermission" ? Lang.T("lobby.round_over_the_next_draft")
+                : Rules.SitsOut(state) ? Lang.T("lobby.sits_out")
                 : phase == "draft-bans" ? (draft != null && draft.Value<bool>("youBan")
-                    ? Lang.T("lobby.you_were_drawn_to_ban") : BanRoundText(draft))
-                : phase == "draft-picks" ? (draft != null && draft.Value<bool>("youPick")
-                    ? Lang.T("lobby.your_turn_pick_the_ship") : Lang.T("lobby.ship_picks_under_way_each"))
+                    ? Lang.T("lobby.you_were_drawn_to_ban") : BanRoundText(draft) + (Rules.WaitText(draft) != null ? "  " + Rules.WaitText(draft) : ""))
+                : phase == "draft-picks" ? (Rules.FreePick(draft) ? (Seat == null || draft.Value<bool>("youPick") ? Lang.T("lobby.free_pick_choose") : Lang.T("lobby.free_pick_change"))
+                    : draft != null && draft.Value<bool>("youPick")
+                    ? Lang.T("lobby.your_turn_pick_the_ship") : Rules.WaitText(draft) ?? Lang.T("lobby.ship_picks_under_way_each"))
                 : phase == "loadout" ? (Seat == null ? Lang.T("lobby.choose_a_team_for_the")
                     : draft != null && draft.Value<bool>("youClaim") ? Lang.T("lobby.your_turn_pick_your_ship")
                     : draft != null && draft.Value<bool>("choosing") ? Lang.T("lobby.ships_are_picked_in_the")
@@ -260,7 +263,7 @@ namespace Promod.Client
             if (conceding)
                 concede.GetComponentInChildren<Text>().text = (vote.Value<bool>("yours") ? Lang.T("lobby.withdraw_surrender") : Lang.T("lobby.surrender_the_round"))
                     + "  " + vote.Value<int>("votes") + "/" + vote.Value<int>("needed");
-            bool loadout = phase == "loadout" && Seat != null;
+            bool loadout = phase == "loadout" && Seat != null && !Rules.SitsOut(state);
             bool locked = state == null || state.Value<bool>("equipmentLocked");
             if (shipSelector != null) shipSelector.interactable = !pending && (Own() == null || loadout);
             fitting.Busy(pending || locked);
@@ -296,15 +299,6 @@ namespace Promod.Client
         }
 
         // Ban rounds: each team bans one ship per round, in one or more rounds.
-        // "PROMOD 2v3": the players seated now, not a fixed 5v5.
-        private static string Title(JObject state)
-        {
-            JToken teams = state["teams"];
-            if (teams == null || teams.Type != JTokenType.Array || ((JArray)teams).Count < 2) return "PROMOD";
-            int a = teams[0].Value<int?>("seated") ?? 0, b = teams[1].Value<int?>("seated") ?? 0;
-            return a > 0 || b > 0 ? "PROMOD " + a + "v" + b : "PROMOD";
-        }
-
         // The battle set in the player's language; the server's label otherwise.
         private static string ModeName(JObject state)
         {
@@ -430,6 +424,12 @@ namespace Promod.Client
 
         // Whose turn it is, the name in gold (the stats line takes rich text;
         // a name cannot open a tag).
+        // At most two names: a card has no room for the five of a 25v25.
+        private static string Turns(List<string> names)
+        {
+            return names.Count == 0 ? Turn(null) : string.Join(", ", names.Take(2).Select(name => Turn(name)).ToArray()) + (names.Count > 2 ? " +" + (names.Count - 2) : "");
+        }
+
         private static string Turn(string name)
         {
             return name == null ? Lang.T("lobby.ai") : "<color=#" + ColorUtility.ToHtmlStringRGB(Gold) + ">" + RichText.Plain(name, 60) + "</color>";
@@ -781,12 +781,15 @@ namespace Promod.Client
                 string round = draft.Value<int>("banRounds") > 1 ? " · " + Lang.T("lobby.round", draft.Value<int>("banRound"), draft.Value<int>("banRounds")) : "";
                 return (draft.Value<bool>("youBan") ? Lang.T("lobby.ban_your_choice") : Lang.T("lobby.bans_title")) + round;
             }
+            if (Rules.FreePick(draft)) return Lang.T("lobby.free_pick_title");
             // Both teams pick at once; the title follows the viewer's team.
             int turn = draft["turn"] == null || draft["turn"].Type == JTokenType.Null ? -1 : draft.Value<int>("turn");
             if (turn < 0) return Lang.T("lobby.picks");
-            string picker = draft["teams"][turn].Value<string>("picker");
+            int before = Rules.PicksBefore(draft);
+            List<string> now = Rules.OnTurn(draft["teams"][turn]);
             return draft.Value<bool>("youPick") ? Lang.T("lobby.pick_your_turn")
-                : Lang.T("lobby.pick_turn_of", string.IsNullOrEmpty(picker) ? Lang.T("lobby.ai") : picker);
+                : before == 1 ? Lang.T("lobby.pick_you_next") : before > 1 ? Lang.T("lobby.pick_until_you", before)
+                : Lang.T("lobby.pick_turn_of", now.Count == 0 ? Lang.T("lobby.ai") : now[0] + (now.Count > 1 ? " +" + (now.Count - 1) : ""));
         }
 
         // The draft's ship buttons, by hull: made once for the round's ships, then repainted on each ban,
@@ -804,20 +807,30 @@ namespace Promod.Client
             var bans = new HashSet<string>(draft["bans"].Select(b => (string)b));
             var allowed = new HashSet<string>();
             bool banning = Phase == "draft-bans" && draft.Value<bool>("youBan");
-            bool picking = Phase == "draft-picks" && draft.Value<bool>("youPick");
+            // In a free pick a captain with a ship may still change it.
+            bool free = Rules.FreePick(draft);
+            bool picking = Phase == "draft-picks" && (draft.Value<bool>("youPick") || free && draft["legalPicks"] != null);
             JToken options = banning ? draft["banOptions"] : picking ? draft["legalPicks"] : null;
             if (options != null) foreach (JToken hull in options) allowed.Add((string)hull);
             var picked = new HashSet<string>();
+            // Several of a ship allowed: how many the player's own team has.
+            bool copies = (draft.Value<int?>("copiesPerShip") ?? 1) > 1; var own = new Dictionary<string, int>();
             for (int team = 0; team < 2; team++)
             {
                 JToken side = draft["teams"][team];
                 string nomination = side.Value<string>("nomination");
                 if (!string.IsNullOrEmpty(nomination)) bans.Add(nomination);
-                foreach (JToken hull in side["picks"]) picked.Add((string)hull);
+                if (copies && Seat != null && team != Seat) continue;
+                foreach (JToken hull in side["picks"])
+                {
+                    int had; own.TryGetValue((string)hull, out had); own[(string)hull] = had + 1;
+                    picked.Add((string)hull);
+                }
             }
             draftHint.text = banning ? (draft.Value<bool>("hiddenBans")
                     ? Lang.T("lobby.ban_hint_hidden")
                     : Lang.T("lobby.ban_hint_open"))
+                : free ? Lang.T("lobby.free_pick_hint")
                 : picking ? Lang.T("lobby.your_turn_pick_the_ship_hint")
                 : Lang.T("lobby.each_player_picks_their_own");
             draftAction = banning ? "ban" : "pick";   // read when a button is pressed
@@ -826,9 +839,10 @@ namespace Promod.Client
             foreach (JToken choice in state["shipChoices"])
             {
                 string hull = choice.Value<string>("preset");
-                string text = choice.Value<string>("name") + "\n" + PromodLoadoutView.RateName(choice.Value<int>("rate")) + " · "
-                    + choice.Value<double>("br").ToString("0.#") + " BR"
-                    + (bans.Contains(hull) ? " · " + Lang.T("lobby.banned_tag") : picked.Contains(hull) ? " · " + Lang.T("lobby.picked_tag") : "");
+                // Banned or picked instead of the rate: a card has no room for both.
+                string tag = bans.Contains(hull) ? Lang.T("lobby.banned_tag") : picked.Contains(hull) ? Lang.T("lobby.picked_tag") + (copies ? " ×" + own[hull] : "") : null;
+                string text = choice.Value<string>("name") + "\n" + (tag ?? PromodLoadoutView.RateName(choice.Value<int>("rate"))) + " · "
+                    + choice.Value<double>("br").ToString("0.#") + " BR";
                 Color colour = bans.Contains(hull) ? new Color(.25f, .1f, .1f, 1) : picked.Contains(hull) ? new Color(.12f, .2f, .27f, 1) : Card;
                 DraftButton made;
                 if (!draftHulls.TryGetValue(hull, out made))
@@ -889,7 +903,7 @@ namespace Promod.Client
             JObject draft = Draft;
             int? team = Seat;
             if (Phase != "loadout" || draft == null || team == null) return all;
-            var picks = draft["teams"][team.Value]["picks"].Select(p => (string)p).ToList();
+            var picks = draft["teams"][team.Value]["picks"].Select(p => (string)p).Distinct().ToList();
             return picks.Select(p => all.FirstOrDefault(c => c.Value<string>("preset") == p)).Where(c => c != null).ToList();
         }
 
@@ -900,12 +914,21 @@ namespace Promod.Client
             var labels = new List<string>(); int selected = 0;
             JObject draft = Draft;
             int? team = Seat;
-            JToken claims = draft != null && team != null ? draft["teams"][team.Value]["claims"] : null;
+            JToken side = draft != null && team != null ? draft["teams"][team.Value] : null;
             foreach (JToken item in Choices())
             {
                 string hull = item.Value<string>("preset");
                 if (hull == preset) selected = labels.Count;
-                string captain = claims == null ? null : claims.Value<string>(hull);
+                string captain = null;
+                if (side != null)
+                {
+                    int place = 0;
+                    foreach (JToken pick in side["picks"])
+                    {
+                        string who = Rules.CaptainOf(side, place++);
+                        if ((string)pick == hull && who != null) captain = captain == null ? who : captain + ", " + who;
+                    }
+                }
                 labels.Add(item.Value<string>("name") + "  ·  " + PromodLoadoutView.RateName(item.Value<int>("rate")) + "  ·  "
                     + item.Value<double>("br").ToString("0.#") + " BR" + (captain != null ? "  ·  " + captain : ""));
             }
@@ -993,8 +1016,8 @@ namespace Promod.Client
         {
             if (state == null) return;
             watchButtons.Clear(); JToken own = Own();
-            JObject draft = Draft;
-            bool drafting = draft != null && Phase != "active";
+            JObject draft = Rules.ShownDraft(state, ref keptDraft);
+            bool drafting = draft != null;
             for (int team = 0; team < 2; team++)
             {
                 JToken summary = state["teams"][team];
@@ -1003,14 +1026,15 @@ namespace Promod.Client
                 // one side leaves the other side's cards as they are. Its stats line is set either way.
                 int side_ = team;
                 string key = Lang.Current + "|" + drafting + "|" + Phase + "|" + Seat + "|" + state.Value<bool>("watching") + "|" + state.Value<string>("name")
-                    + "|" + (own == null ? "" : own.ToString(Formatting.None)) + "|" + (members == null ? "" : members.ToString(Formatting.None))
-                    + "|" + string.Join(";", state["slots"].Where(r => r.Value<int>("team") == side_).Select(r => r.ToString(Formatting.None)).ToArray())
+                    + "|" + Rules.CardKey(own) + "|" + (members == null ? "" : members.ToString(Formatting.None))
+                    + "|" + string.Join(";", state["slots"].Where(r => r.Value<int>("team") == side_).Select(r => Rules.CardKey(r)).ToArray())
+                    + "|" + string.Join(",", Rules.BotsForNewcomer(state).Select(n => n.ToString()).ToArray())   // who may take a bot goes by both teams
                     + "|" + (drafting ? draft["teams"][team].ToString(Formatting.None) : "");
                 bool rebuild = key != teamKeys[team];
                 if (rebuild) { teamKeys[team] = key; Clear(teamRows[team]); teamWatch[team].Clear(); }
                 // Before a draft there are no ships yet: the seats.
                 if (rebuild && !drafting && !state["slots"].Any(row => row.Value<int>("team") == team))
-                    for (int i = 0; i < Math.Max(PromodTeamPick.Seats, members == null ? 0 : members.Count()); i++)
+                    for (int i = 0; i < Math.Max(Rules.TeamSize(state), members == null ? 0 : members.Count()); i++)
                         Height(PromodTeamPick.Seat(teamRows[team], i, members != null && i < members.Count() ? (string)members[i] : null, ""), 46);
                 if (drafting)
                 {
@@ -1020,23 +1044,22 @@ namespace Promod.Client
                         + ((summary.Value<double?>("minBR") ?? 0) > side.Value<double>("br") && summary.Value<double>("minBR") < summary.Value<double>("maxBR")
                             ? "  ·  " + Lang.T("lobby.br_min", summary.Value<double>("minBR").ToString("0.#")) : "")
                         + "\n" + Lang.T("lobby.captains", summary.Value<int>("seated"))
-                        + "  ·  " + Lang.T("lobby.bans_by", RichText.Plain(side.Value<string>("banner"), 60) ?? Lang.T("lobby.ai"))
-                        + "  ·  " + Lang.T("lobby.turn_of", Turn(side.Value<string>("claimant") ?? side.Value<string>("picker")));
+                        + (Rules.FreePick(draft) ? "" : "  ·  " + Lang.T("lobby.bans_by", RichText.Plain(side.Value<string>("banner"), 60) ?? Lang.T("lobby.ai")))
+                        + (Rules.ShowsTurn(draft, side, Phase) ? "  ·  " + Lang.T("lobby.turn_of", Turns(Rules.OnTurn(side))) : "");
                     string nomination = side.Value<string>("nomination");
                     if (!rebuild) { }
                     else if (!string.IsNullOrEmpty(nomination))
                         Label(teamRows[team], (side.Value<bool>("banByAi") ? Lang.T("lobby.banned_ship_ai", ShipName(nomination)) : Lang.T("lobby.banned_ship", ShipName(nomination))), 14, Muted, 22);
                     else if (side.Value<bool>("nominated"))
                         Label(teamRows[team], Lang.T("lobby.ban_chosen_shown_once_both"), 14, Muted, 22);
-                    JToken claims = side["claims"];
                     int index = 0;
                     if (rebuild) foreach (JToken hull in side["picks"])
                     {
                         string preset = (string)hull;
-                        string captain = claims.Value<string>(preset);
+                        string captain = Rules.CaptainOf(side, index);
                         RectTransform card = Box(teamRows[team], "Escolha " + index, 3);
                         card.GetComponent<Image>().color = Ink;
-                        string build = side["woods"] == null ? "" : WoodPick.Tag(side["woods"].Value<string>(preset));
+                        string build = WoodPick.Tag(Rules.WoodOf(side, index));
                         RectTransform heading = Row(card, "Casco escolhido", 46);
                         HullImage(heading, preset, 72, 42);
                         RectTransform details = Rect(heading, "Navio e capitão"); Flexible(details, 1); VBox(details, 0, 0);
@@ -1050,7 +1073,7 @@ namespace Promod.Client
                 else
                 {
                     teamStats[team].text = Lang.T("lobby.br_max", summary.Value<double>("br").ToString("0.#"), summary.Value<double>("maxBR").ToString("0.#"))
-                        + "\n" + Lang.T("lobby.afloat_of_5", summary.Value<int>("alive"))
+                        + "\n" + Lang.T("lobby.afloat_of", summary.Value<int>("alive"), Math.Max(1, state["slots"].Count(r => r.Value<int>("team") == side_)))
                         + "  ·  " + Lang.T("lobby.in_battle", summary.Value<int>("humans"))
                         + "  ·  " + Lang.T("lobby.on_the_team", summary.Value<int>("seated"));
                     int? myTeam = own != null ? own.Value<int>("team") : Seat;
@@ -1109,8 +1132,7 @@ namespace Promod.Client
         {
             JObject draft = Draft;
             int? team = Seat;
-            JToken claims = draft != null && team != null ? draft["teams"][team.Value]["claims"] : null;
-            return claims != null && claims[hull] != null;
+            return draft != null && team != null && !Rules.HullFree(draft["teams"][team.Value], hull);
         }
 
         private string ShipName(string hull)

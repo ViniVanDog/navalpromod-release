@@ -251,22 +251,30 @@ TEST_CASE("auth: players per address unless all are Steam verified") {
     CHECK_FALSE(mostly_loopback(tunnel));  // 3 of 6
 }
 
-TEST_CASE("auth: protocol 3 and the game build") {
+TEST_CASE("auth: protocol 4 and the game build") {
     TempDir temp;
     Gate gate("", false, nullptr, std::make_shared<Bans>(temp.path / "bans.json"));
     const std::string ours(64, 'a'), theirs(64, 'b');
-    json body = {{"protocol", 3}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
+    json body = {{"protocol", 4}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
     const auto code = [&](const json& sent) {
         return outcome([&] { return identity_json(gate.identify(sent, "203.0.113.5")); }).value("code", std::string("ok"));
     };
     CHECK(code(body) == "ok");  // no build on either side
-    // Protocol 2 clients are refused.
-    for (const json& protocol : {json(1), json(2), json(4), json("3"), json(true), json(nullptr)}) {
+    // Older clients are refused: 0.1.1 speaks 3.
+    for (const json& protocol : {json(1), json(2), json(3), json(5), json("4"), json(true), json(nullptr)}) {
         json old = body;
         old["protocol"] = protocol;
         CHECK(code(old) == "protocol");
     }
-    body["protocol"] = 3.0;
+    // A server with its own battle size asks for a client that shows it (0.1.2).
+    CHECK(code(body) == "ok");
+    gate.standard_battles = false;
+    CHECK(code(body) == "protocol");
+    body["battleSizes"] = true;
+    CHECK(code(body) == "ok");
+    body.erase("battleSizes");
+    gate.standard_battles = true;
+    body["protocol"] = 4.0;
     CHECK(code(body) == "ok");
     gate.game_build = ours;
     CHECK(code(body) == "ok");  // the client's build unknown
@@ -291,17 +299,28 @@ TEST_CASE("auth: protocol 3 and the game build") {
 TEST_CASE("auth: a network-only game takes joins from this computer and private networks, none from the internet") {
     TempDir temp;
     Gate gate("", false, nullptr, std::make_shared<Bans>(temp.path / "bans.json"));
-    const json body = {{"protocol", 3}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
+    const json body = {{"protocol", 4}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
     const auto code = [&](const std::string& ip) {
         return outcome([&] { return identity_json(gate.identify(body, ip)); }).value("code", std::string("ok"));
     };
     CHECK(code("203.0.113.5") == "ok");  // off: as before
     gate.network_only = true;
     for (const char* near : {"127.0.0.1", "::1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.1.20", "100.64.0.1",
-                             "169.254.3.4", "::ffff:192.168.1.20", "fd00::1", "fe80::1"})
+                             "169.254.3.4", "::ffff:192.168.1.20", "fd00::1", "fe80::1", "25.1.2.3", "26.200.0.9",
+                             "::ffff:25.1.2.3", "2620:9b::1901:203"})
         CHECK_MESSAGE(code(near) == "ok", near);
-    for (const char* far : {"203.0.113.5", "8.8.8.8", "172.32.0.1", "::ffff:8.8.8.8", "2001:db8::1", "192.169.0.1"})
+    for (const char* far : {"203.0.113.5", "8.8.8.8", "172.32.0.1", "::ffff:8.8.8.8", "2001:db8::1", "192.169.0.1", "24.255.255.255", "27.0.0.1",
+                            "2620:9b:1::1"})
         CHECK_MESSAGE(code(far) == "network", far);
+    // Any other VPN: the host names its network; the rest of the internet still can't join.
+    gate.networks = {parse_network("203.0.113.0/24"), parse_network("8.8.8.8")};
+    CHECK(code("203.0.113.5") == "ok");
+    CHECK(code("8.8.8.8") == "ok");
+    CHECK(code("203.0.114.5") == "network");
+    CHECK(code("8.8.8.9") == "network");
+    CHECK(code("2001:db8::1") == "network");
+    for (const char* wrong : {"", "all", "0.0.0.0/0", "25.0.0.0/7", "25.0.0.0/33", "25.0.0.0/", "25.0.0/8", "25.0.0.0/8x", "2620:9b::/96"})
+        CHECK_THROWS_AS(parse_network(wrong), PromodError);
 }
 
 TEST_CASE("rate limits") {
@@ -430,6 +449,7 @@ TEST_CASE("auth: a Steam ticket only from the internet connection it was made on
         CHECK(steam_ticket_ip(ticket) == stored);
         CHECK(steam_ticket_from_ip(ticket, "203.0.113.9"));
         CHECK(steam_ticket_from_ip(ticket, "::ffff:203.0.113.9"));
+        CHECK(steam_ticket_from_ip(ticket, "25.1.2.3"));             // over a VPN: nothing to compare
         CHECK_FALSE(steam_ticket_from_ip(ticket, "198.51.100.4"));   // another connection
         CHECK_FALSE(steam_ticket_from_ip(ticket, "203.0.113.10"));
         // Not comparable: allowed (Valve still checks the ticket).

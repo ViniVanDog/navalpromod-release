@@ -96,8 +96,23 @@ Transcript whole_round(bool as_text = false) {
 
 }  // namespace
 
-TEST_CASE("lobby: a whole round's replies say what they said before the caches") {
+// A reply without what 0.1.2 added for battle sizes: the hashes are 0.1.1's
+// own, so a client of 0.1.1 reads the same standard round as ever.
+static json as_before_battle_sizes(json reply) {
+    if (!reply.is_object()) return reply;
+    reply.erase("teamSize");
+    if (reply.contains("draft") && reply["draft"].is_object()) {
+        json& draft = reply["draft"];
+        for (const char* key : {"teamSize", "pickMode", "copiesPerShip", "picksBefore", "pickWait"}) draft.erase(key);
+        if (draft.contains("teams"))
+            for (json& team : draft["teams"]) team.erase("captains"), team.erase("pickWoods"), team.erase("pickers");
+    }
+    return reply;
+}
+
+TEST_CASE("lobby: a standard round's replies say what they said in 0.1.1, and the battle size beside it") {
     const Transcript transcript = whole_round();
+    CHECK(transcript.replies.at(0).at(1).at("teamSize") == 5);
     const fs::path golden = fixture("lobby_round.json");
     if (const char* dump = std::getenv("PROMOD_LOBBY_GOLDEN_DUMP"); dump && *dump) {
         fs::create_directories(dump);
@@ -105,7 +120,7 @@ TEST_CASE("lobby: a whole round's replies say what they said before the caches")
             write_file_atomic(fs::path(dump) / (std::to_string(i) + ".json"), transcript.replies[i].dump(1));
     }
     json hashes = json::array();
-    for (const json& entry : transcript.replies) hashes.push_back({entry.at(0), sha256_hex(entry.at(1).dump())});
+    for (const json& entry : transcript.replies) hashes.push_back({entry.at(0), sha256_hex(as_before_battle_sizes(entry.at(1)).dump())});
     if (const char* write = std::getenv("PROMOD_LOBBY_GOLDEN_WRITE"); write && *write) {
         write_file_atomic(golden, hashes.dump(1) + "\n");
         return;
@@ -476,6 +491,26 @@ TEST_CASE("lobby: the battle's state and result files are read again only when t
     CHECK(service->result()->win_team == 1);
     rewrite_keeping_stamp(state, state_file("gen1", 4, service->entries, 40));
     CHECK(service->snapshot()->at("ack") == 4);
+}
+
+TEST_CASE("lobby: leaving the last round's battle does not leave the next one") {
+    MadeUpLobby lobby;
+    auto service = lobby.make<Snapshots>();
+    service->advance();
+    service->phase = "active";
+    const auto [token, player] = service->connect("ana", "Ana", 0, "10.0.0.1", 1000.0, ordered_json::object());
+    const auto left = [&](const json& data) {  // after the second hand-off; still in that battle?
+        service->sessions.at(token).in_battle = true;
+        service->sessions.at(token).battle_seq = 2;
+        json call = data;
+        call["action"] = "left";
+        return service->request(token, call).at("inBattle").get<bool>();
+    };
+    CHECK(left({{"seq", 1}}));             // the first battle's scene ended late
+    CHECK_FALSE(left({{"seq", 2}}));
+    CHECK_FALSE(left(json::object()));     // clients before 0.1.2 do not say which
+    CHECK_FALSE(left({{"seq", 0}}));       // a rejoined game that entered none
+    CHECK_FALSE(left({{"seq", "1"}}));
 }
 
 TEST_CASE("lobby: a poll reads the battle's state once, and only while there is a battle") {

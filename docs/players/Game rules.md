@@ -14,11 +14,12 @@ report.
 ## Teams
 
 - **Choosing a team.** Pick a team in the lobby. A team holds at most 5
-  players, and the two teams can't differ by more than one: a move that
+  players (a server can choose another size, from 1v1 to 25v25; the server
+  list shows it), and the two teams can't differ by more than one: a move that
   would make it 3 v 1 is refused.
 - **Teams change between rounds.** While a round loads or is fought, nobody
   can join or leave a team. If you arrive then, you wait for the next draft.
-- **Only ships with a player sail.** The draft always fills five ships per
+- **Only ships with a player sail.** The draft always fills every ship of a
   team, but a team with three players sails three of them: the ones its
   players picked. The others stay ashore, unless a player who joins during
   the loadout takes one.
@@ -80,6 +81,9 @@ server waits for players again.
    <!-- rules:pick-order -->
    Each player picks the ship they will sail, in an order drawn at random inside the team; both teams pick at the same time, 20 s per pick. A player who runs out of time gets the highest-BR ship that still fits, and so does a seat with no player.
    <!-- /rules:pick-order -->
+   The lobby shows how many picks are left before your turn, and when it
+   comes at the latest. On servers with bigger teams several players of a
+   team pick at once.
    Every pick must still leave a legal fleet under the set's BR
    rule. Watch the team's BR as you pick: an expensive first pick limits
    what fits later. A player who joins during the loadout takes, in turn,
@@ -118,10 +122,13 @@ What each ship can fit depends on its class in the set:
   left off there: the lobby says what and why, and your loadout stays as it
   is. On a server that fixes every perk at one level, a perk of any level
   counts as that level.
-- **Changes in a lobby are kept only with the official rules.** On a server
-  with its own rules, what you change is for that visit.
+- **Changes in a lobby are saved.** With the official rules they go to your own
+  loadouts, on every server. A server with its own rules gets loadouts of its
+  own: the first time you sail with yours, and what you change there is there
+  again on your next visit, without touching your own.
 - **Every server has the same items.** A server's ruleset can change how
-  many upgrades, books and perks a ship takes, or how strong an item is,
+  many upgrades, books and perks a ship takes, how strong an item is, or
+  which guns ships come with,
   but never which items there are. The server list names every value a
   server changed, and while you play there your ship screens show its
   numbers.
@@ -148,6 +155,9 @@ no upgrade or book slot.
 
 ## Battle
 
+- **No lingering smoke clouds.** The big cloud that stayed in the air for up
+  to 45 seconds after a broadside is gone for everyone. Each gun still
+  flashes and smokes as it fires.
 - **The clock.** Each ship sunk adds half the time since the previous sinking (the first one counts from the start); ships sunk together share one extension. Struck ships add nothing. For example, if the first ship sinks six minutes in, the clock gains three minutes.
 <!-- rules:start -->
 - **Starting positions.** Each round starts from a new formation the server draws: line ahead, line abreast, echelon, a block or a loose group, with ships 2 to 3 hull lengths apart and the teams 400 to 800 m apart. The other team gets the same layout mirrored across the wind, so neither side starts upwind of the other.

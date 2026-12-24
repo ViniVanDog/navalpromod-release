@@ -5,10 +5,58 @@ namespace Promod.Client
 {
     internal static partial class Program
     {
+        // Battles of other sizes than 5v5 (0.1.2), and servers from before them.
+        private static void BattleSizes()
+        {
+            JObject big = ServerInfo.Clean(JObject.Parse(@"{""teamSize"": 8, ""ruleset"": {""id"": ""cup"", ""label"": ""Cup"", ""modified"": true}}"));
+            Check("size: the list shows it", "Cup (modified) · 8v8", ServerInfo.RulesLabel(big, false));
+            Check("size: an older server is 5v5", 5, Rules.TeamSize(ServerInfo.Clean(JObject.Parse(@"{""players"": 1}"))));
+            foreach (string odd in new[] { "0", "26", "-3", "\"8\"", "2.5", "null", "99999999999999999999" })
+                Check("size: nonsense reads as 5: " + odd, 5, Rules.TeamSize(JObject.Parse("{\"teamSize\": " + odd + "}")));
+            Check("size: no state", 5, Rules.TeamSize(null));
+
+            JObject side = JObject.Parse(@"{""picks"": [""A"", ""B"", ""A""], ""claims"": {""A"": ""Bea""},
+                ""captains"": [""Ana"", null, ""Bea""], ""woods"": {""A"": ""fast""}, ""pickWoods"": [""thick"", null, ""fast""]}");
+            Check("copies: each has its own captain and wood", "Ana thick/ /Bea fast", string.Join("/", Enumerable.Range(0, 3)
+                  .Select(i => Rules.CaptainOf(side, i) + " " + Rules.WoodOf(side, i)).ToArray()));
+            Check("copies: taken, both of them", false, Rules.HullFree(side, "A"));
+            Check("copies: a free ship", true, Rules.HullFree(side, "B"));
+            side["captains"][0] = null;
+            Check("copies: one of two free", true, Rules.HullFree(side, "A"));
+            Check("copies: past the end", null, Rules.CaptainOf(side, 9));
+            JObject old = JObject.Parse(@"{""picks"": [""A"", ""B""], ""claims"": {""B"": ""Bea""}, ""woods"": {""B"": ""fast""}}");
+            Check("an older server's claims, by ship", " /Bea fast", string.Join("/", Enumerable.Range(0, 2)
+                  .Select(i => Rules.CaptainOf(old, i) + " " + Rules.WoodOf(old, i)).ToArray()));
+            Check("an older server: free and taken", "True False", Rules.HullFree(old, "A") + " " + Rules.HullFree(old, "B"));
+            JObject kept = null, drafted = JObject.Parse(@"{""phase"":""loadout"",""slots"":[],""draft"":{""id"":1}}"), empty = JObject.Parse(@"{""phase"":""loading"",""slots"":[]}");
+            Check("team lists: no draft was seen, the seats", true, Rules.ShownDraft(empty, ref kept) == null);
+            Rules.ShownDraft(drafted, ref kept);
+            Check("team lists: the chosen ships stay while the battle loads", true, Rules.ShownDraft(empty, ref kept) == drafted["draft"]);
+            Check("team lists: until the ships themselves are there", true, Rules.ShownDraft(JObject.Parse(@"{""phase"":""loading"",""slots"":[{}]}"), ref kept) == null);
+            Rules.ShownDraft(drafted, ref kept); Rules.ShownDraft(JObject.Parse(@"{""phase"":""waiting"",""slots"":[]}"), ref kept);
+            Check("team lists: not another round's", true, Rules.ShownDraft(empty, ref kept) == null);
+            JObject drawn = JObject.Parse(@"{""pickMode"":""draft""}"), chosen = JObject.Parse(@"{""pickMode"":""free""}"), nobody = JObject.Parse(@"{""claimant"":null}"), ana = JObject.Parse(@"{""claimant"":""Ana""}");
+            Check("whose turn: picks, loadout, a claim, loading, free pick", "True False True False False", Rules.ShowsTurn(drawn, nobody, "draft-picks") + " " + Rules.ShowsTurn(drawn, nobody, "loadout")
+                  + " " + Rules.ShowsTurn(drawn, ana, "loadout") + " " + Rules.ShowsTurn(drawn, nobody, "loading") + " " + Rules.ShowsTurn(chosen, nobody, "draft-picks"));
+            JObject next = JObject.Parse(@"{""picksBefore"":1,""pickWait"":20}"), later = JObject.Parse(@"{""picksBefore"":3,""pickWait"":75.4}"), banning = JObject.Parse(@"{""picksBefore"":3,""pickWait"":null}");
+            Check("turns: next, later, in the bans", Lang.T("lobby.pick_next_in", Rules.Clock(20)) + "|" + Lang.T("lobby.pick_after_in", 3, Rules.Clock(75)) + "|" + Lang.T("lobby.pick_after", 3),
+                  Rules.WaitText(next) + "|" + Rules.WaitText(later) + "|" + Rules.WaitText(banning));
+            Check("turns: yours, had, an older server", true, Rules.WaitText(JObject.Parse(@"{""picksBefore"":0,""pickWait"":0,""youPick"":true}")) == null && Rules.WaitText(JObject.Parse(@"{""picksBefore"":null}")) == null && Rules.WaitText(new JObject()) == null);
+            Check("turns: first, once the bans are over", Lang.T("lobby.pick_first"), Rules.WaitText(JObject.Parse(@"{""picksBefore"":0,""pickWait"":null,""youPick"":false}")));
+            Check("turns: who", "Ana,Bea|Cid|Dora||", string.Join("|", new[] { @"{""claimant"":null,""picker"":""Ana"",""pickers"":[""Ana"",""Bea""]}", @"{""claimant"":""Cid"",""pickers"":[]}", @"{""picker"":""Dora""}", @"{""picker"":""Ana"",""pickers"":[]}", "{}" }.Select(side => string.Join(",", Rules.OnTurn(JObject.Parse(side)).ToArray())).ToArray()));
+            Check("free pick", "True False False", Rules.FreePick(JObject.Parse(@"{""pickMode"": ""free""}")) + " "
+                  + Rules.FreePick(JObject.Parse(@"{""pickMode"": ""draft""}")) + " " + Rules.FreePick(null));
+            Check("the join says it shows battle sizes", true,
+                  LobbySession.JoinBody("Ana", 0, "k", null, null, null, null).Value<bool>("battleSizes"));
+            // 25 a side: every ship of the round is kept.
+            JObject full = new JObject { ["slots"] = new JArray(Enumerable.Range(0, 50).Select(i => (object)new JObject { ["slot"] = i }).ToArray()) };
+            Check("a 25v25 round keeps its 50 ships", 50, ((JArray)LobbyState.Clean(full)["slots"]).Count);
+        }
+
         private static void ServerInfoAndRules()
         {
             string build = new string('a', 64);
-            JObject official = JObject.Parse(@"{""protocol"": 3, ""name"": ""Pub"", ""players"": 3, ""maxPlayers"": 16,
+            JObject official = JObject.Parse(@"{""protocol"": 4, ""name"": ""Pub"", ""players"": 3, ""maxPlayers"": 16,
                 ""password"": false, ""verifiedSteam"": true, ""readyUp"": true, ""roundMinutes"": 15.0, ""seated"": [2, 1],
                 ""gameBuild"": """ + build + @""", ""unknown"": ""dropped"",
                 ""ruleset"": {""id"": ""match"", ""label"": ""Match 5v5"", ""hash"": ""h"", ""modified"": false, ""changed"": []}}");

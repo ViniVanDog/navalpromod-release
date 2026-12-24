@@ -47,7 +47,7 @@
   in the loader; the lobby's own rules code writes it (`promod-server
   loadout-pool --write`) and the `loadout-pool` test fails when it falls
   behind the rule files.
-- Rulesets change values, never items: `ruleset.json` holds the format,
+- Rulesets change values and can turn items off, never add any: `ruleset.json` holds the format,
   sailing and battle values, optional timers and engagement numbers, values
   per battle set (BR limit, bans, upgrade/book/perk slots) and item values
   (a factor per item effect). The rule files in `data/` can't be replaced.
@@ -66,11 +66,20 @@ A ruleset is everything that decides how Promod plays, picked with
 `[server] ruleset` (`lobby/ruleset.cpp`; `promod_server/ruleset.py` reads
 the same files for the tools). Each is a folder `rulesets/<id>/` with a `ruleset.json`:
 
-- `format`: `minPerTeam` (1–5), `readyUp` (the draft waits until every
+- `format`: `minPerTeam` (1–25, at most the largest `teamSize`), `readyUp` (the draft waits until every
   seated captain sends `ready`), `roundMinutes`, `intermission`;
 - `sailing`: `model`, `heelScale`, `sailRateScale`;
 - `battle`: `floodingScale`, `leakRepairScale`, `leakRepairStopped`, `cannonFlightScale`, `cannonDispersionScale`,
   `fireChanceScale`, `repairUses` (passed to `promod-battle` as flags).
+
+- `sets` (optional), per battle set: `teamSize`, `shipsPerRate`,
+  `copiesPerShip`, `pickMode`, `teamCap`, `brSpread`, `bansPerTeam`, `guns`
+  (families by rate, used by `Promod::gun_families`) and the item slots. `draft_with_values` puts them into the draft rules; when
+  `shipsPerRate` changes the rates, the set's own three stay in `places`,
+  which decides guns, slots and bans (`place_index`). `DraftValidator`
+  counts the legal teams by rate and BR instead of listing them, so any size
+  up to 25 is quick. `lobby/tests/fixtures/standard_drafts.json` holds
+  drafts made by 0.1.1: the standard sets must still draft the same.
 
 Every key is required and range-checked (the listener's own limits); an
 unknown key is refused. The rule files (`draft_rules.json`,
@@ -114,6 +123,20 @@ from the server's own random stream. The shells fly the same physics as a
 player's, so every client draws them where they land, and the resolved FIRE
 passes the same aim checks as a player's (`enforce_aim`).
 
+A bot steers clear of other hulls (`bot_collision_cost`) by following each
+course it could take 48 s ahead, with the time its own hull needs to turn,
+against where every other hull will be. Each ship takes up its whole length
+with the bowsprit and its beam (`ship_reach`), and a bot wants 10 m of water
+plus a tenth of both hull lengths between them. Foul of another ship, it
+stops sailing for its enemy and works free (`plan_bot_break_away`): it tries
+going astern with the sails aback and the jibs furled, swinging, and drawing
+ahead on the server's own motion model, and holds the quickest way out until
+it has 12 m of water. It reads nothing of the others but where they are and
+how they move, and gives only commands a player has: sail, jibs, rudder and
+yards. `native/tests/bot_sailing.sh` steps whole battles without the game's
+data and tests both; with `--measure` it prints collisions, time stuck,
+broadsides and CPU, to compare two versions by.
+
 The ruleset hash is SHA-256 over sorted lines `name\0sha256(file)\n` for
 `ruleset.json` and each rule file used, with CRLF read as LF. Raw bytes, so
 both lobbies compute the same hash without sharing a JSON writer.
@@ -135,7 +158,7 @@ Four numbers, each checked where it matters:
 - **Protocol** (`kProtocol`, `Version.Protocol`): the HTTP join and lobby
   shape. Bumped when a client and server of different versions would
   misunderstand each other.
-- **Release version** (`0.1.1`, `/promod/info` `version`): what hosts and
+- **Release version** (`0.1.2`, `/promod/info` `version`): what hosts and
   players download. Shown, not checked; updates (below) compare it.
 - **Ruleset hash**: which rules a server plays (above).
 

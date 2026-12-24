@@ -62,9 +62,11 @@ maps =
 ; captains whose ship sank, their own team only (off). A visitor sees every
 ; ship and could tell a team where its enemies are.
 visitors_watch = off
-; Joins only from this computer and private networks (LAN), none from a
-; public address. The game's own LAN server turns it on.
+; Joins only from this computer and private networks (LAN, Hamachi, Radmin
+; VPN), none from a public address. The game's own LAN server turns it on.
 network_only = off
+; With network_only: more networks that may join, such as 30.0.0.0/8.
+networks =
 ; Host commands (kick, ban) listen on 127.0.0.1 only; 0 = port + 9.
 admin_port = 0
 ; Steamworks game server ports for verify_steam; 0 = port + 100 and + 101.

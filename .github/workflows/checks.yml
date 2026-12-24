@@ -40,6 +40,8 @@ jobs:
         run: bash native/tests/raknet.sh
       - name: Battle guard and file tests
         run: bash native/tests/run.sh
+      - name: Bots' decisions and sailing
+        run: native/bin/promod-battle --self-test-bots && bash native/tests/bot_sailing.sh
       - name: Client logic
         run: bash ../client/tests/run.sh
       - name: Update download limits

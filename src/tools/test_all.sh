@@ -93,9 +93,12 @@ step build-probe      bash tools/battle_probe/build.sh
 step lobby-unit       lobby_tests
 step battle-self-test battle_self_test
 step bot-self-test    native/bin/promod-battle --self-test-bots
+step bot-sailing      bash native/tests/bot_sailing.sh
 step e2e-round        e2e_rounds
 step e2e-bots         python3 tools/e2e_bots.py
+step e2e-sizes        python3 tools/e2e_sizes.py
 step e2e-local        python3 tools/e2e_local.py
+step e2e-local-rules  python3 tools/e2e_local_rules.py
 step recovery         e2e_recovery
 step saved-state      python3 tools/e2e_state.py
 step steam           e2e_steam

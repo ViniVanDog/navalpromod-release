@@ -62,7 +62,7 @@ def team_allowed(counts: list[int], team: int) -> bool:
         return False
     after = counts.copy()
     after[team] += 1
-    return abs(after[0] - after[1]) <= 1
+    return after[team] <= after[1 - team] + 1  # the side behind may always be joined
 
 
 def validate_terrain(maps: list[dict], manifest: dict, scale: float, scene: str) -> None:

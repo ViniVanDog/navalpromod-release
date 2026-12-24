@@ -57,6 +57,11 @@ internal static class PatchVerifier
         foreach (var hud in new[] { "IngameHUDInputHandler", "IngameHUDInputHandlerUUI" })
             Check($"battle HUD input waits for the Promod panel ({hud}.Update)", () =>
                 Guard(Method(module, hud, "Update", 0), Panel, "HandleBattlePanelInput", 0));
+        Check("no lingering cloud after a broadside (ShipFiringSmoke.Spawn)", () =>
+        {
+            var body = Method(module, "ShipFiringSmoke", "Spawn", 3).Body.Instructions;
+            return body.Count == 1 && body[0].OpCode.Code == Code.Ret ? null : "the cloud is still made";
+        });
         Check("phone-home methods stubbed (bug reporter, Jira, DxDiag, Google import)", () =>
         {
             var kept = new HashSet<string> { ".ctor", ".cctor", "Start", "get_Instance", "OnDestroy", "DetermineIfIsNotReportedError" };

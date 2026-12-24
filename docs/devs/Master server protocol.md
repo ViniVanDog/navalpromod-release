@@ -40,7 +40,7 @@ KiB. Every reply has `ok` (true/false); a refusal adds `error`.
   server (restart, missed heartbeats, new address); the server registers again.
 - A master may fetch `/promod/info` again from time to time (ours: every 10 min).
 - With a release, both replies carry
-  `"latest": {"version": "0.2.0", "protocol": 3, "published": "2026-12-20T10:00:00Z"}`,
+  `"latest": {"version": "0.2.0", "protocol": 4, "published": "2026-12-20T10:00:00Z"}`,
   copied from the signed manifest. The server uses it only for its notice
   ("X is out") and to decide whether to run its own updater, which checks the
   signature itself.
@@ -58,7 +58,7 @@ KiB. Every reply has `ok` (true/false); a refusal adds `error`.
 ```json
 {"ok": true, "servers": [
   {"id": "…", "address": "203.0.113.5", "port": 27960,
-   "protocol": 3, "name": "…", "players": 7, "maxPlayers": 16, "password": false,
+   "protocol": 4, "name": "…", "players": 7, "maxPlayers": 16, "password": false,
    "ruleset": {"id": "match", "label": "Match 5v5", "hash": "…", "modified": false, "changed": []},
    "official": true, "country": "BR", …}
 ]}
@@ -112,7 +112,7 @@ release, as `src/tools/sign_release.py` signed it:
 `manifest` is `release.json` as text, exactly the bytes that were signed:
 
 ```json
-{"format": 1, "version": "0.2.0", "protocol": 3, "gameBuild": "<sha256>",
+{"format": 1, "version": "0.2.0", "protocol": 4, "gameBuild": "<sha256>",
  "published": "2026-12-20T10:00:00Z", "notes": ["…"],
  "files": {"promod-install-win-x64.exe": {"sha256": "…", "size": 46000000}, …}}
 ```

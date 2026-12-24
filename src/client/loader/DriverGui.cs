@@ -313,25 +313,27 @@ namespace Promod.Client
             {
                 foreach (JToken team in teams)
                 {
-                    JObject claims = team["claims"] as JObject;
                     List<string> picks = new List<string>();
                     foreach (string pick in Strings(team["picks"] as JArray))
-                        picks.Add(claims != null && claims[pick] != null ? ShipName(pick) + " (" + claims.Value<string>(pick) + ")" : ShipName(pick));
+                    {
+                        string captain = Rules.CaptainOf(team, picks.Count);
+                        picks.Add(captain != null ? ShipName(pick) + " (" + captain + ")" : ShipName(pick));
+                    }
                     GUILayout.Label(Lang.T("browser.picks", P(string.Join(", ", picks.ToArray()))), wrap);
                 }
             }
             if (draft.Value<bool>("youBan")) Choices(Lang.T("browser.your_turn_ban_a_hull"), draft["banOptions"] as JArray, "ban");
             if (draft.Value<bool>("youPick")) Choices(Lang.T("browser.your_turn_pick_a_hull"), draft["legalPicks"] as JArray, "pick");
+            else if (Rules.WaitText(draft) != null) GUILayout.Label("<b>" + P(Rules.WaitText(draft)) + "</b>", wrap);
             int? seat = state.Value<int?>("seat");
             if (draft.Value<bool>("youClaim") && seat.HasValue && teams != null)
             {
-                JObject claims = teams[seat.Value]["claims"] as JObject;
                 List<string> open = new List<string>();
                 foreach (string pick in Strings(teams[seat.Value]["picks"] as JArray))
-                    if (claims == null || claims[pick] == null) open.Add(pick);
+                    if (!open.Contains(pick) && Rules.HullFree(teams[seat.Value], pick)) open.Add(pick);
                 Choices(Lang.T("browser.your_turn_take_a_ship"), new JArray(open.ToArray()), "claim");
             }
-            if (draft.Value<string>("phase") == "loadout" && !draft.Value<bool>("ready"))
+            if (draft.Value<string>("phase") == "loadout" && !draft.Value<bool>("ready") && !Rules.SitsOut(state))
             {
                 string own = draft.Value<string>("ownClaim");
                 GUILayout.Label(own != null ? Lang.T("browser.your_ship", "<b>" + P(ShipName(own)) + "</b>") : Lang.T("browser.no_ship_claimed"));

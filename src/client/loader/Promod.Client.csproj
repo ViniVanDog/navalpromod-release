@@ -11,6 +11,7 @@
     <LangVersion>7.3</LangVersion>
     <Nullable>disable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <_FindDependencies>false</_FindDependencies>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(NA_GAME_DIR)/Client_Data/Managed</GameManagedDir>
     <!-- A patched clone keeps the shipped assembly as .pristine.dll. -->

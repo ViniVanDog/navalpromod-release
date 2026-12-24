@@ -56,8 +56,8 @@ compile() {
     fi
     # shellcheck disable=SC2086,SC2046
     case "$source_path" in
-        *.c)   "$cc" -O2 -w $arch_s -c "$source_path" -o "$object" ;;
-        *.cpp) "$cxx" -std=c++17 -fpermissive -O2 $(warnings "$source_path") $arch_s -D_RAKNET_SUPPORT_TwoWayAuthentication=0 "${shims[@]}" -I"$third/RakNet/Source" -I"$third/zlib" -c "$source_path" -o "$object" ;;
+        *.c)   "$cc" -O2 -w -ffile-prefix-map="$here"=server/native $arch_s -c "$source_path" -o "$object" ;;
+        *.cpp) "$cxx" -std=c++17 -fpermissive -O2 -ffile-prefix-map="$here"=server/native $(warnings "$source_path") $arch_s -D_RAKNET_SUPPORT_TwoWayAuthentication=0 "${shims[@]}" -I"$third/RakNet/Source" -I"$third/zlib" -c "$source_path" -o "$object" ;;
     esac
 }
 export -f compile

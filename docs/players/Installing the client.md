@@ -107,7 +107,8 @@ running for servers with Steam checks.
 ## Offline / LAN
 
 The **Offline / LAN** tab runs a battle on your own computer, against bots
-or not, and anyone on your network may join it. It shows up by itself in
+or not, and anyone on your network may join it. A Hamachi or Radmin VPN
+network counts as your network. It shows up by itself in
 their server list, marked *on your network*, a few seconds after it starts;
 **Direct connect** with the address the tab shows works too, for a network
 that doesn't pass the announcement on (some guest or office Wi-Fi keeps
@@ -115,7 +116,9 @@ devices apart, and a firewall can drop it). A friend who joins during a
 round can take over a bot's ship at once. Nobody joins from the internet, password or not. The password is
 optional. With no network it still runs, for you alone. The first time, Windows may
 ask to let `promod-server.exe` and `promod-battle.exe` through: allow
-private networks, or friends can't join (you still can). The game itself
+private networks, or friends can't join (you still can). For Hamachi or
+Radmin, allow public networks too: Windows usually treats them as public.
+Promod still refuses anyone from the internet. The game itself
 listens for games on the network (UDP port 27955): Windows may ask about
 Naval Action once too; without it you won't see others' games in the
 list, and can still join them by address.
@@ -126,25 +129,51 @@ the server list; for a public server, see
 [Hosting a server](../hosts/Hosting%20a%20server.md). Its careers and its log
 are in the copy's `NAPromod/local`.
 
+The other parts of the page change the battle: its size from 1v1 to 25v25,
+bans and picks or a free pick, how many ships of each rate, the usual guns,
+and which upgrades, books and perks players may fit. **Copy settings** puts
+all of it on the clipboard as one line of text to send to a friend, who
+presses **Paste settings** on the same page. Your password, port and allowed
+networks are not in it.
+
+### Play with friends over Hamachi or Radmin VPN
+
+1. Everyone joins the same network in Hamachi or Radmin VPN.
+2. One of you starts the battle in **Offline / LAN**.
+3. The others look for it in their server list. If it isn't there, press
+   **Copy the address**, send it to them, and they paste it in **Direct
+   connect**.
+
+ZeroTier and Tailscale work too, but the game may not show up in the list
+by itself: use the address. If another VPN's players are refused, put its
+network in **Other networks that may join**, on the **Server** part of the
+page, such as `30.0.0.0/8`.
+
 ### Change the rules of your own game
 
-An Offline / LAN game plays by the **public** ruleset, the one public servers
-use. Its values are in a text file you can edit:
+The page has every setting a server host has, in parts: **Rounds**, **Teams
+and draft**, **Guns**, **Battle**, **Bots**, **Item strength** and
+**Server**.
 
-1. Press **Stop the server**.
-2. In your Promod folder, open `NAPromod/server/rulesets/public/ruleset.json`
-   in a text editor such as Notepad. Keep a copy of the original.
-3. Change the numbers you want and save. For example, `floodingScale` is how
-   fast leaks take in water, `leakRepairScale` how fast they are closed, and
-   `botSkill` how sharp the bots are.
-4. Start the battle again.
+- An empty box shows the usual value in grey. Type in it to change it, and
+  empty it to go back.
+- **Teams and draft** has ready battle sizes from 1v1 to 25v25, or set your
+  own number of ships of each rate. Each battle set (Line, Frigates,
+  Coastal) has its own.
+- The size is the most players a team can have, not how many you need. With
+  bots on, you alone are enough and bots sail the rest. With bots off, a
+  battle starts once each team has a player, and only ships with a player
+  sail. To wait for more, change **Players each team needs to start**.
+- **Guns** changes the guns ships come with.
+- Your changes are kept for the next time, except the password. **Back to
+  the defaults** drops them all.
+- To change something while the server runs, press **Stop the server**
+  first.
 
-Every value and its limits are in
-[Rulesets](../hosts/Hosting%20a%20server.md#rulesets). If the server doesn't
-start, look for a missing comma or a number outside its limits. Changes to
-your loadout during a game with changed rules are not saved, and a Promod
-update puts the original file back. Don't edit `NAPromod/local/server.cfg`:
-the game writes it again at every start.
+What each setting does is in [Rulesets](../hosts/Hosting%20a%20server.md#rulesets).
+If the server doesn't start, the page says why. Loadouts you
+change in a game with changed rules are saved for your own games only. Friends need Promod 0.1.2 or
+newer to join.
 
 ## Settings
 
@@ -245,7 +274,9 @@ the game's options, Promod follows that one. To pick again, use **Settings**.
 ## Your profile
 
 Your nickname, flag, favourites and each ship's loadout (in the browser's
-Captain tab) are saved in the copy's `NAPromod/profile.json`. Each server keeps its own careers and
+Captain tab) are saved in the copy's `NAPromod/profile.json`. Loadouts you
+change on a server with its own rules are saved there too, for that server only
+(the last 50 servers; it is known by the address you join it by). Each server keeps its own careers and
 results.
 
 In Loadouts, the lists on top of the ship pick its rate, the ship and its wood;

@@ -76,13 +76,22 @@ namespace Promod.Client
         }
 
         // An address a game on the network may have: private IPv4 (10/8,
-        // 172.16/12, 192.168/16, 100.64/10, 169.254/16), not loopback.
+        // 172.16/12, 192.168/16, 100.64/10, 169.254/16) or a VPN's own range,
+        // not loopback.
         internal static bool NetworkSource(IPAddress address)
         {
             if (address == null || address.AddressFamily != AddressFamily.InterNetwork) return false;
             byte[] b = address.GetAddressBytes();
             if (b[0] == 127) return false;
-            return !Rules.IsPublic(address) && b[0] < 224 && b[0] != 0;
+            return VpnRange(address) || !Rules.IsPublic(address) && b[0] < 224 && b[0] != 0;
+        }
+
+        // The addresses Hamachi (25/8) and Radmin VPN (26/8) give: public on
+        // paper, but used by nobody on the open internet.
+        internal static bool VpnRange(IPAddress address)
+        {
+            byte[] b = address.GetAddressBytes();
+            return b.Length == 4 && (b[0] == 25 || b[0] == 26);
         }
 
         // The games heard, by id. Not thread safe: the main thread's.

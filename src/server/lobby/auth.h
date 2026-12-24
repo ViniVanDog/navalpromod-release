@@ -18,7 +18,7 @@ namespace promod {
 // 3: the client sends a per-server derived key (HMAC-SHA256 of its own key
 // over the server address, see docs/devs/HTTP protocol.md), never its raw
 // key; older protocols are refused.
-constexpr long long kProtocol = 3;
+constexpr long long kProtocol = 4;  // 4: from 0.1.2, so older clients are asked to update
 constexpr std::size_t kNameLength = 24;
 // Characters no nickname may hold: roster/command field separators and the
 // battle server's roster wildcards.
@@ -59,8 +59,12 @@ std::uint32_t steam_ticket_ip(const std::string& ticket);
 // address, e.g. behind a local proxy).
 // This computer or a private network's address (not reachable from the
 // internet as itself): 127/8, ::1, 10/8, 172.16/12, 192.168/16, 100.64/10,
-// 169.254/16, and an IPv6 fc00::/7 or fe80::/10.
+// 169.254/16, the VPNs' 25/8 (Hamachi) and 26/8 (Radmin), and an IPv6
+// fc00::/7, fe80::/10 or Hamachi's 2620:9b::/96.
 bool network_address(const std::string& ip);
+// One IPv4 network of [server] networks, "26.0.0.0/8"; throws PromodError.
+struct Network { std::uint32_t net = 0; int bits = 32; };
+Network parse_network(const std::string& text);
 bool steam_ticket_from_ip(const std::string& ticket, const std::string& ip);
 constexpr std::size_t kSteamChecksWaiting = 4;  // joins waiting for the bridge at once; more are told to retry
 
@@ -148,6 +152,11 @@ public:
     bool steam_ticket_ip = true;
     // [server] network_only: a join from a public address is refused.
     bool network_only = false;
+    // [server] networks: more networks that may join a network_only server.
+    std::vector<Network> networks;
+    bool in_networks(const std::string& ip) const;
+    // Every set of the ruleset is the standard 5v5 draft; else a client must say it shows battle sizes.
+    bool standard_battles = true;
 
     std::string password;
     bool verify_steam;

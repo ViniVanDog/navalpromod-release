@@ -72,7 +72,7 @@ class RulesetTests(unittest.TestCase):
 
     def test_values_are_checked(self):
         for section, key, value in (('battle', 'cannonFlightScale', 6), ('battle', 'cannonDispersionScale', 0),
-                                    ('format', 'minPerTeam', 6), ('format', 'minPerTeam', 2.5),
+                                    ('format', 'minPerTeam', 26), ('format', 'minPerTeam', 2.5),
                                     ('format', 'readyUp', 1), ('sailing', 'model', 'arcade'),
                                     ('battle', 'repairUses', True)):
             document = self.document('public')

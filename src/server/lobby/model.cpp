@@ -106,8 +106,12 @@ std::vector<std::string> map_modes(const json& arena, const json& sets) {
             throw PromodError(id + ": unknown or repeated battle mode");
     }
     for (const json& mode : modes) {
-        if (!subset(int_set(sets[mode.get<std::string>()].at("rates")), rates))
+        const json& spec = sets[mode.get<std::string>()];
+        if (!subset(int_set(spec.at("rates")), rates)) {
+            // A host added rates this arena has no water for: the set sails on the others.
+            if (spec.contains("places") && subset(int_set(spec.at("places")), rates)) continue;
             throw PromodError(id + ": " + mode.get<std::string>() + " needs rates its tier does not allow");
+        }
         out.push_back(mode.get<std::string>());
     }
     return out;
@@ -144,13 +148,16 @@ json load_maps(const fs::path& path, bool allow_preview, const json* sets) {
     return maps;
 }
 
-bool team_allowed(const std::array<int, 2>& counts, const json& team) {
+bool team_allowed(const std::array<int, 2>& counts, const json& team, long long size) {
     if (!team.is_number_integer()) return false;
     const long long t = team.get<long long>();
-    if ((t != 0 && t != 1) || counts[static_cast<std::size_t>(t)] >= 5) return false;
+    if ((t != 0 && t != 1) || counts[static_cast<std::size_t>(t)] >= size) return false;
     std::array<int, 2> after = counts;
     after[static_cast<std::size_t>(t)] += 1;
-    return std::abs(after[0] - after[1]) <= 1;
+    // Never more than one ahead. The side behind may always be joined: captains
+    // who leave can put a big team several behind, and somebody must fill it.
+    const auto own = static_cast<std::size_t>(t);
+    return after[own] <= after[1 - own] + 1;
 }
 
 void validate_terrain(const json& maps, const json& manifest, double scale, const std::string& scene) {

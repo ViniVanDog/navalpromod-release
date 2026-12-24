@@ -73,9 +73,10 @@ namespace Promod.Client
             browser.ToggleAuto = delegate { if (Updater.Auto) Updater.SetAuto(false); else confirmAuto = true; Changed(); };   // asked in a dialog first
             browser.ToggleFavouritesOnly = delegate { favouritesOnly = !favouritesOnly; Changed(); };
             browser.OpenPage = OpenPage;
+            if (!localLoaded) { localLoaded = true; LocalServer.Load(localChoices); }
             browser.Local = localChoices; browser.LocalArenas = LocalArenas;
             browser.PlayLocal = PlayLocal; browser.StopLocal = StopLocal;
-            browser.CopyLocal = delegate { GUIUtility.systemCopyBuffer = local.Shared ?? ""; };   // for friends on the network
+            browser.CopyLocal = delegate { GUIUtility.systemCopyBuffer = local.Copied ?? ""; };   // for friends on the network
             browser.Nickname = delegate(string typed) { profile.Name = Profile.CleanName(typed); profile.Save(); Changed(); };
             browser.PickFlag = delegate(int code) { profile.Flag = code; profile.Save(); Changed(); };
         }

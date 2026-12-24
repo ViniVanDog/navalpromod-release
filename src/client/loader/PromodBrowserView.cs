@@ -43,7 +43,7 @@ namespace Promod.Client
         private const float NameShare = .27f, AddressShare = .19f, MapShare = .18f, StateShare = .19f, RulesShare = .17f;
         private const int RowText = 13;
         private const float CaptainShare = .146f;   // a golden section taken four times: the rest is the loadouts'
-        private static readonly Color RowColour = new Color(.085f, .12f, .16f, 1), PromptColour = new Color(.12f, .18f, .25f, 1),
+        private static readonly Color RowColour = new Color(.085f, .12f, .16f, 1), PromptColour = new Color(.12f, .18f, .25f, 1), RateColour = new Color(.10f, .19f, .28f, 1), RateStepColour = new Color(.17f, .32f, .47f, 1),
                                       RowChosen = new Color(.14f, .26f, .38f, 1), StarOff = new Color(.38f, .45f, .52f, 1),
                                       StarOn = new Color(1f, .82f, .16f, 1);
         private static readonly Color[] PingColours = { new Color(.45f, .85f, .5f), new Color(.95f, .82f, .35f), new Color(.95f, .5f, .35f) };
@@ -329,7 +329,7 @@ namespace Promod.Client
             if (news) Caption(update, next.Update);
             Caption(auto, next.AutoUpdates ? Lang.T("browser.automatic_updates_on") : Lang.T("browser.automatic_updates_off"));
             if (next.Page == BrowserPage.Captain) ShowCaptain();
-            else if (next.Page == BrowserPage.Local) ShowLocal();
+            else if (next.Page == BrowserPage.Local) MarkLocal();
             else ShowServers();
         }
 

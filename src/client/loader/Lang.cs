@@ -180,6 +180,11 @@ namespace Promod.Client
                 case "Médio": case "medium": return T("guns.medium");
                 case "Longo": case "long": return T("guns.long");
                 case "Carronada": case "carronade": return T("guns.carronade");
+                // The proper names, from an id as a ruleset writes it.
+                case "congreve": return "Congreve";
+                case "navy": return "Navy";
+                case "blomefield": return "Blomefield";
+                case "obusier": return "Obusier";
                 default: return family;
             }
         }

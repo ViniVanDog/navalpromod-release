@@ -19,7 +19,7 @@ extern const char* const kCounters[7];  // rounds wins losses draws kills shipsL
 std::vector<std::string> map_modes(const json& arena, const json& sets);
 // Loads maps.json; checks every enabled arena; sets each arena's "modes".
 json load_maps(const fs::path& path, bool allow_preview, const json* sets);
-bool team_allowed(const std::array<int, 2>& counts, const json& team);
+bool team_allowed(const std::array<int, 2>& counts, const json& team, long long size);  // size: seats a team
 void validate_terrain(const json& maps, const json& manifest, double scale, const std::string& scene);
 json rank_profile(const json& ranks, long long xp);
 

@@ -24,4 +24,8 @@ run 'TARGET=windows OUT="$DIST/native/win-x64/promod-battle.exe" bash server/nat
 run 'TARGET=linux TLS=on bash server/lobby/build.sh && cp server/lobby/bin/promod-server "$DIST/native/linux-x64/"'
 run 'TARGET=linux-arm64 TLS=on bash server/lobby/build.sh && cp server/lobby/bin/arm64/promod-server "$DIST/native/linux-arm64/"'
 run 'TARGET=windows bash server/lobby/build.sh && cp server/lobby/bin/promod-server.exe "$DIST/native/win-x64/"'
+if grep -aFl "$root" "$root"/dist/native/{linux-x64,linux-arm64,win-x64}/promod-*; then
+    echo "native release binary contains a local build path" >&2
+    exit 1
+fi
 ls -l "$root"/dist/native/*/

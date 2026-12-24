@@ -40,7 +40,7 @@ def main() -> None:
     token, team, last = None, None, None
     while True:
         if token is None:
-            body = dict(protocol=3, name=args.name, flag=0, key=key)
+            body = dict(protocol=4, name=args.name, flag=0, key=key)
             if args.password:
                 body['password'] = args.password
             joined = post(base, '/promod/join', body)

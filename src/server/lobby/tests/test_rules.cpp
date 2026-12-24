@@ -67,6 +67,7 @@ TEST_CASE("fittings: only cannon slots name a deck") {
 
 TEST_CASE("rules: a class rejection has the client's text") {
     CHECK(ClassPolicy::rejection_text("excluded for this class").id == "class_excluded");
+    CHECK(ClassPolicy::rejection_text("turned off on this server").id == "item_off");
     CHECK(ClassPolicy::rejection_text("outside this class allowlist").id == "class_allowlist");
     const ClientText blocked = ClassPolicy::rejection_text("forbidden bonus for this class: armour, speed");
     CHECK(blocked.id == "class_blocked_bonus");

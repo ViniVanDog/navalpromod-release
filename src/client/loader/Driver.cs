@@ -48,6 +48,7 @@ namespace Promod.Client
         private string lobbyError { get { return session.Error; } set { session.Error = value; } }
         private bool joining;
         private bool standardRules;         // the joined server's ruleset is a shipped one, unmodified
+        private string place;               // otherwise, where the loadouts changed there are kept (Profile.PlaceId)
         private JObject shownEquipment;     // the last equipment reply
         private string kickMessage;
         private PromodPanel panel;
@@ -73,11 +74,11 @@ namespace Promod.Client
                 panel.Status(false, error);
                 if (session.FailedAction == "fit") panel.FitFailed();   // a fit shown ahead of its answer goes back
             };
-            session.EquipmentReplied = delegate(JObject reply)
+            session.EquipmentReplied = delegate(JObject reply, JObject asked)
             {
                 // A change the player made (fit, perks) goes to their loadouts,
-                // unless this server has its own rules.
-                Learn(standardRules, shownEquipment, reply);
+                // or to this server's, if it has its own rules.
+                Learn(standardRules, place, shownEquipment, reply, asked);
                 shownEquipment = reply;
                 CheckItems(reply["equipment"] as JObject);
                 panel.Reply(reply, false, null);
@@ -96,9 +97,10 @@ namespace Promod.Client
         }
 
         // A fit or perks the server kept ("saved"), learnt into the loadouts and written a moment later.
-        private void Learn(bool learns, JObject before, JObject reply)
+        // Only what the player asked for: "asked" is the call this answers.
+        private void Learn(bool standard, string at, JObject before, JObject reply, JObject asked)
         {
-            if (learns && reply["saved"] != null && profile.Learn(before, reply)) profile.SaveSoon(Time.unscaledTime);
+            if (reply["saved"] != null && (standard ? profile.Learn(before, reply, asked) : profile.LearnAt(at, before, reply, asked))) profile.SaveSoon(Time.unscaledTime);
         }
 
         // Any way out (Quit, the menu's Exit, closing the window) passes here.
@@ -144,6 +146,16 @@ namespace Promod.Client
                 if (panel.Showing) panel.ToggleFromKey();
                 else showInBattle = !showInBattle;
             }
+        }
+
+        // After every Update (the network's too) and before the window is drawn.
+        private void LateUpdate()
+        {
+            if (token == null || state == null || !PromodClient.InBattle() || !PromodClient.ConnectionLostShown()
+                || !Rules.RoundOver(state.Value<string>("phase"), session.PendingBattle() != null)) return;
+            Log.Info("the last round's battle closed: on to the next");
+            PromodClient.HideConnectionLost();
+            LeaveBattle(null);
         }
 
         private Func<bool> escape;
@@ -299,9 +311,10 @@ namespace Promod.Client
             string key = Rules.JoinKey(profile.Key, address, DefaultPort);
             if (key == null) { joining = false; JoinFailed(Lang.T("browser.not_a_server_address", RichText.Plain(address, 100)), null); return; }
             standardRules = ServerInfo.Standard(info);
+            place = standardRules ? null : Profile.PlaceId(address, DefaultPort, address == local.Address);
             long advertised = info != null ? info.Value<long?>("arenaPackBytes") ?? 0 : 0;
             SteamIdentity.Ticket ticket = Rules.WantsSteamTicket(info) ? SteamIdentity.Take() : null;
-            JObject body = LobbySession.JoinBody(name, profile.Flag, key, profile.Loadouts(), password,
+            JObject body = LobbySession.JoinBody(name, profile.Flag, key, profile.Loadouts(place), password,
                 ticket != null ? ticket.SteamId : null, ticket != null ? ticket.Hex : null, GameFiles.Build);
             if (ticket != null)
             {
@@ -399,11 +412,12 @@ namespace Promod.Client
             // A fit made just before leaving is still learnt, from its own answer, against
             // this server's last reply (not the next server's: a copy of both here).
             JObject before = shownEquipment;
-            bool learns = standardRules;
+            bool standard = standardRules;
+            string at = place;
             shownEquipment = null;
-            session.End(delegate(JObject reply)
+            session.End(delegate(JObject reply, JObject asked)
             {
-                Learn(learns, before, reply);
+                Learn(standard, at, before, reply, asked);
                 before = reply;
             });
             panel.End();
@@ -438,7 +452,7 @@ namespace Promod.Client
         public void LeaveBattle(string reason)
         {
             kickMessage = Limits.Cut(reason, Limits.MaxMessage);
-            if (token != null) Act("left");
+            if (token != null) session.Left();
             PromodClient.BackToMenu();
         }
     }

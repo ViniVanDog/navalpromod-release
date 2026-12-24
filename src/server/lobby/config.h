@@ -27,6 +27,7 @@ struct Config {
     fs::path tls_cert, tls_key;   // [paths]; neither: <state>/tls.crt and tls.key, made when missing
     std::string ruleset = "public";        // rulesets/<id>/ruleset.json
     std::shared_ptr<const Ruleset> rules;  // the loaded ruleset; the fields below come from it
+    bool auto_grow = false;  // ruleset format.autoGrow
     bool ready_up = false;
     // With the ruleset's ready-up: once both teams are full and at least half
     // of the seated captains are ready, the draft starts after this many
@@ -65,6 +66,8 @@ struct Config {
     // server writes it, so a game without a password is not open to the
     // internet through a forwarded port or a public address.
     bool network_only = false;
+    // [server] networks: more networks (25.0.0.0/8) that may join then.
+    std::vector<std::string> networks;
     // [server] bots = fill: a drafted hull no captain claims sails with a bot
     // captain, and one seated captain starts a round (the ruleset's
     // minPerTeam does not apply); off: no bots.

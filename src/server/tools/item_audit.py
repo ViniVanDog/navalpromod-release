@@ -162,7 +162,7 @@ def ask_lobby(name, hulls, results):
                     ip = f'127.0.{10 + number}.1'
                     if token:
                         lobby.request('POST', '/promod/call', {'action': 'leave'}, ip=ip, token=token)
-                    status, joined, _ = lobby.request('POST', '/promod/join', {'name': f'Audit{number}', 'key': f'item-audit-key-{number:04d}', 'protocol': 3}, ip=ip)
+                    status, joined, _ = lobby.request('POST', '/promod/join', {'name': f'Audit{number}', 'key': f'item-audit-key-{number:04d}', 'protocol': 4}, ip=ip)
                     token = joined.get('token') or joined.get('session')
                     if status != 200 or not token:
                         raise RuntimeError(f'join: {status} {joined}')

@@ -278,8 +278,8 @@ def block_summary(draft, classes, families, config) -> str:
 # The ruleset values a host can set (docs/hosts/Hosting a server.md): the
 # key or keys (in backticks, comma-separated), what is allowed and what it does.
 REQUIRED_ROWS = [
-    ('`format.minPerTeam`', '1–5',
-     'Captains each team needs before a round starts.'),
+    ('`format.minPerTeam`', '1–25',
+     'Captains each team needs before a round starts, at most the ships of a team (5 unless `teamSize` says otherwise).'),
     ('`format.readyUp`', '`true`, `false`',
      '`true`: once both teams are full, the draft waits until every captain presses Ready, or, once at least half have, for `[server] ready_up_timeout` seconds.'),
     ('`format.roundMinutes`', '1–60',
@@ -308,6 +308,8 @@ REQUIRED_ROWS = [
      'Full repairs in each hull, sail and crew kit.'),
 ]
 OPTIONAL_ROWS = [
+    ('`format.autoGrow`', '`true`, `false`',
+     '`true`: each round is as big as it takes for everyone connected, from your own team size up to half of `[server] max_players` (at most 25v25), and shrinks back when they leave. See [Bigger and smaller battles](#bigger-and-smaller-battles). Left out: `false`.'),
     ('`format.banSeconds`, `format.pickSeconds`, `format.claimSeconds`', '5–300',
      'Seconds for each ban, each pick, and each captain to take their ship.'),
     ('`format.loadoutSeconds`', '30–900',

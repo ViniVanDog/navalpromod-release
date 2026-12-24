@@ -28,14 +28,16 @@ struct Spec {
 
 // The battle listener's own limits (ruleset.py SCHEMA).
 const Spec kSchema[] = {
-    {"format", "minPerTeam", "int", 1, 5, false, "1", "5"},
+    {"format", "minPerTeam", "int", 1, 25, false, "1", "25"},
     {"format", "readyUp", "bool"},
+    {"format", "autoGrow", "bool", 0, 0, false, "", "", true},
     {"format", "roundMinutes", "float", 1, 60, false, "1", "60"},
     {"format", "intermission", "float", 3, 300, false, "3", "300"},
     {"format", "banSeconds", "float", 5, 300, false, "5", "300", true},
     {"format", "pickSeconds", "float", 5, 300, false, "5", "300", true},
     {"format", "claimSeconds", "float", 5, 300, false, "5", "300", true},
     {"format", "loadoutSeconds", "float", 30, 900, false, "30", "900", true},
+    {"format", "freePickSeconds", "float", 5, 900, false, "5", "900", true},
     {"format", "hiddenBans", "bool", 0, 0, false, "", "", true},
     {"format", "banner", "banner", 0, 0, false, "", "", true},
     {"format", "banOrder", "banOrder", 0, 0, false, "", "", true},
@@ -75,7 +77,13 @@ const Spec kSchema[] = {
 // One battle set's values ("sets": {"<set>": {...}}).
 const Spec kSetSchema[] = {
     {"sets", "teamCap", "float", 1, 10000, false, "1", "10000", true},
+    {"sets", "brSpread", "float", 1, 10000, false, "1", "10000", true},
     {"sets", "bansPerTeam", "int", 0, 6, false, "0", "6", true},
+    {"sets", "teamSize", "int", 1, 25, false, "1", "25", true},
+    {"sets", "shipsPerRate", "rates", 0, 0, false, "", "", true},
+    {"sets", "copiesPerShip", "int", 1, 25, false, "1", "25", true},
+    {"sets", "pickMode", "pickMode", 0, 0, false, "", "", true},
+    {"sets", "guns", "guns", 0, 0, false, "", "", true},
     {"sets", "upgradeSlots", "int", 0, 3, false, "0", "3", true},
     {"sets", "bookSlots", "int", 0, 5, false, "0", "5", true},
     {"sets", "perkSlots", "int", 0, 5, false, "0", "5", true},
@@ -106,6 +114,36 @@ json check(const Spec& spec, const json& value, const std::string& prefix = "") 
             throw PromodError(where + " must be 'first' or 'interleaved'");
         return value;
     }
+    if (kind == "pickMode") {
+        if (!(value.is_string() && (value == "draft" || value == "free")))
+            throw PromodError(where + " must be 'draft' or 'free'");
+        return value;
+    }
+    if (kind == "guns") {
+        // Which families there are, and which rates the set has, is checked at start.
+        if (!value.is_object() || value.empty())
+            throw PromodError(where + " must name a gun family per rate: {\"1\": \"navy\", \"3\": \"long\"}");
+        for (const auto& [rate, family] : value.items()) {
+            if (rate != "fallback" && (rate.size() != 1 || rate[0] < '1' || rate[0] > '7'))
+                throw PromodError(where + ": '" + rate + "' is not a rate, 1 to 7, or 'fallback'");
+            if (!family.is_string() || family.get<std::string>().empty()) throw PromodError(where + "." + rate + " must name a gun family");
+        }
+        return value;
+    }
+    if (kind == "rates") {
+        long long total = 0;
+        if (!value.is_object() || value.empty())
+            throw PromodError(where + " must name ships per rate: {\"1\": 2, \"2\": 2, \"3\": 4}");
+        for (const auto& [rate, count] : value.items()) {
+            if (rate.size() != 1 || rate[0] < '1' || rate[0] > '7')
+                throw PromodError(where + ": '" + rate + "' is not a rate, 1 to 7");
+            if (!count.is_number_integer() || count.get<double>() < 1 || count.get<double>() > 25)
+                throw PromodError(where + "." + rate + " must be 1-25 ships");
+            total += count.get<long long>();
+        }
+        if (total > 25) throw PromodError(where + " has " + std::to_string(total) + " ships; a team has at most 25");
+        return value;
+    }
     if (kind == "daylight") {
         if (!(value.is_string() && (value == "sweep" || value == "hold")))
             throw PromodError(where + " must be 'sweep' or 'hold'");
@@ -123,6 +161,24 @@ json check(const Spec& spec, const json& value, const std::string& prefix = "") 
         throw PromodError(spec.exclusive ? where + " must be above " + spec.low_text + " and at most " + spec.high_text
                                          : where + " must be " + spec.low_text + "-" + spec.high_text);
     return value;
+}
+
+// A set's battle size: what the host wrote must fit together. Returns the
+// ships per team.
+long long check_size(json& kept, const std::string& where) {
+    const bool free = get(kept, "pickMode", json("draft")) == json("free");
+    long long per_rate = 0;
+    if (kept.contains("shipsPerRate"))
+        for (const auto& [rate, count] : kept["shipsPerRate"].items()) per_rate += count.get<long long>();
+    const long long size = kept.contains("teamSize") ? kept["teamSize"].get<long long>() : per_rate ? per_rate : 5;
+    if (per_rate && per_rate != size)
+        throw PromodError(where + ".shipsPerRate has " + std::to_string(per_rate) + " ships, but teamSize is " + std::to_string(size));
+    if (!per_rate && size != 5 && !free)
+        throw PromodError(where + ": a draft of " + std::to_string(size) + " ships needs shipsPerRate (which rates, and how many of each)");
+    if (free && get(kept, "bansPerTeam", json(0)).get<long long>() > 0)
+        throw PromodError(where + ": pickMode 'free' has no bans; leave out bansPerTeam or use 'draft'");
+    if (per_rate || size != 5 || free) kept["teamSize"] = size;
+    return size;
 }
 
 // JSON equality: numbers by value, true is not 1 (ruleset.py same).
@@ -144,9 +200,15 @@ json parse_items(const json& given, const std::string& where, json& values, std:
     for (const auto& [item, effects] : given.items()) {
         if (!std::regex_match(item, id)) throw PromodError(where + ": '" + item + "' is not an item id");
         if (!effects.is_object() || effects.empty())
-            throw PromodError(where + "." + item + " must name effects: {\"ATTRIBUTE\" or \"*\": factor}");
+            throw PromodError(where + "." + item + " must name effects: {\"ATTRIBUTE\" or \"*\": factor}, or {\"offered\": false}");
         for (const auto& [name, factor] : effects.items()) {
             const std::string at = where + "." + item + "." + name;
+            if (name == "offered") {  // false: nobody may fit it; true, in a set: this set has it again
+                if (!factor.is_boolean()) throw PromodError(at + " must be true or false");
+                out[item][name] = factor;
+                values[at] = factor;
+                continue;
+            }
             if (!std::regex_match(name, attribute)) throw PromodError(at + ": not an effect name (upper case, or *)");
             if (!factor.is_number() || factor.is_boolean() || factor.get<double>() < 0 || factor.get<double>() > kMaxItemFactor)
                 throw PromodError(at + " must be a factor 0-3");
@@ -201,6 +263,8 @@ Parsed parse(const json& document, const std::set<std::string>& set_ids) {
     pair_ordered("battle.spawnGapMin", "battle.spawnGapMax");
     Parsed out{text, values};
     std::size_t items = 0;
+    std::map<std::string, long long> sizes;
+    for (const std::string& id : set_ids) sizes[id] = 5;
     const json sets = get(document, "sets", json::object());
     if (!sets.is_object()) throw PromodError("sets must be an object");
     for (const auto& [set, given] : sets.items()) {
@@ -222,12 +286,18 @@ Parsed parse(const json& document, const std::set<std::string>& set_ids) {
                 if (key == each.key) spec = &each;
             if (!spec)
                 throw PromodError("unknown key " + where + "." + key +
-                                  " (teamCap, bansPerTeam, upgradeSlots, bookSlots, perkSlots, items)");
+                                  " (teamSize, shipsPerRate, copiesPerShip, pickMode, teamCap, brSpread, bansPerTeam, guns, "
+                                  "upgradeSlots, bookSlots, perkSlots, items)");
             kept[key] = check(*spec, value, where);
             out.values[where + "." + key] = value;
         }
+        sizes[set] = check_size(kept, "sets." + set);
         out.sets[set] = kept;
     }
+    long long largest = 0;
+    for (const auto& [set, size] : sizes) largest = std::max(largest, size);
+    if (values.at("format.minPerTeam").get<long long>() > largest)
+        throw PromodError("format.minPerTeam must be 1-" + std::to_string(largest) + ", the largest team of this ruleset");
     if (document.contains("items")) out.items = parse_items(document.at("items"), "items", out.values, items);
     return out;
 }
@@ -363,7 +433,7 @@ json draft_with_values(json rules, const Ruleset& ruleset) {
     };
     const std::pair<const char*, const char*> phases[] = {
         {"format.banSeconds", "bans"}, {"format.pickSeconds", "pick"}, {"format.claimSeconds", "claim"},
-        {"format.loadoutSeconds", "loadout"}};
+        {"format.loadoutSeconds", "loadout"}, {"format.freePickSeconds", "freePick"}};
     for (const auto& [key, phase] : phases)
         if (const json* given = value(key)) rules["phaseSeconds"][phase] = *given;
     if (const json* given = value("format.hiddenBans")) rules["hiddenBans"] = *given;
@@ -376,7 +446,22 @@ json draft_with_values(json rules, const Ruleset& ruleset) {
         if (const json* given = value(key)) rules["engagement"][field] = *given;
     for (const auto& [set, given] : ruleset.sets.items()) {
         json& spec = rules["sets"][set];
-        if (given.contains("teamCap")) spec["teamCap"] = given.at("teamCap");
+        for (const char* key : {"teamCap", "brSpread", "teamSize", "copiesPerShip", "pickMode", "guns"})
+            if (given.contains(key)) spec[key] = given.at(key);
+        // A size of the host's own with no limit named: the limits are worked out (fitting_limits).
+        if (given.contains("teamSize") && !given.contains("teamCap")) {
+            spec["autoCap"] = true;
+            if (given.contains("brSpread")) spec["ownSpread"] = true;
+        }
+        if (given.contains("shipsPerRate")) {
+            // The set's own three rates still say which guns and slots a ship gets.
+            spec["places"] = spec.at("rates");
+            spec["shipsPerRate"] = given.at("shipsPerRate");
+            spec["rates"] = json::array();
+            for (const auto& [rate, count] : given.at("shipsPerRate").items()) spec["rates"].push_back(std::stoll(rate));
+        } else if (get(spec, "pickMode", json("draft")) == json("free")) {
+            spec["anyRate"] = given.at("teamSize");
+        }
         if (given.contains("bansPerTeam")) {
             const long long per = given.at("bansPerTeam").get<long long>();
             if (!spec.contains("bans") || spec["bans"].is_null()) spec["bans"] = json::object();
@@ -393,6 +478,22 @@ json class_rules_with_values(json document, const Ruleset& ruleset) {
         for (const char* place : {"largest", "middle", "smallest"})
             for (const auto& [key, field] : slots)
                 if (given.contains(key)) document["sets"][set][place][field.first][field.second] = given.at(key);
+    // Items the host turned off, by set: the ruleset's own, then the set's over them.
+    const json draft = read_json(rule_file("draft_rules.json"));
+    for (const auto& [set, spec] : draft.at("sets").items()) {
+        std::map<long long, bool> offered;
+        const auto take = [&](const json& items) {
+            for (const auto& [item, effects] : items.items())
+                if (effects.contains("offered")) offered[std::stoll(item)] = effects.at("offered").get<bool>();
+        };
+        take(ruleset.items);
+        const auto found = ruleset.sets.find(set);
+        if (found != ruleset.sets.end() && found->contains("items")) take(found->at("items"));
+        for (const auto& [item, on] : offered)
+            if (!on)
+                for (const char* place : {"largest", "middle", "smallest"})
+                    for (const char* kind : {"modules", "books", "perks"}) document["sets"][set][place][kind]["off"].push_back(item);
+    }
     return document;
 }
 
@@ -400,7 +501,8 @@ ItemScales item_scales(const Ruleset& ruleset, const std::string& set) {
     ItemScales out;
     const auto take = [&](const json& items) {
         for (const auto& [item, effects] : items.items())
-            for (const auto& [name, factor] : effects.items()) out[std::stoll(item)][name] = factor.get<double>();
+            for (const auto& [name, factor] : effects.items())
+                if (name != "offered") out[std::stoll(item)][name] = factor.get<double>();
     };
     take(ruleset.items);
     const auto found = ruleset.sets.find(set);

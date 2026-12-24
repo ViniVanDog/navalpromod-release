@@ -17,6 +17,8 @@ the installer only reads it, and the copy's files are its own
     `BackendMonitorAdapter.KickMe` (back to the browser, no backend),
     `FlagController.LoadDLCFlag` (any nation's flag, Promod's own flags),
     and the two battle HUD `Update`s (the lobby panel owns the mouse);
+  - `ShipFiringSmoke.Spawn` made to do nothing (`PromodPatches.cs`): no
+    lingering cloud after a broadside; each gun keeps its own smoke;
   - the paths that report to the game's own servers, made to do nothing
     (`PhoneHomePatches.cs`): the bug reporter and its window, the Jira
     sender, `DxDiag`, and the localization sync.

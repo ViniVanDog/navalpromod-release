@@ -24,6 +24,7 @@ internal static class PromodPatches
         RouteLeaveBattle(module, BoolHook(client, module, "LeaveBattle", 0));
         RouteKickMe(module, BoolHook(client, module, "Kicked", 1));
         AnyNationFlag(module, Hook("FindFlagData", 2));
+        NoBroadsideCloud(module);
 
         var panel = loader.GetType("Promod.Client.PromodPanel") ?? throw new InvalidOperationException("Promod.Client.PromodPanel not found in the loader");
         GuardHudInput(module, module.ImportReference(
@@ -142,6 +143,19 @@ internal static class PromodPatches
     {
         var method = RequireMethod(RequireType(module, "Assets.Scripts.Common.Backend.BackendMonitorAdapter"), "KickMe", 2);
         Prepend(method, il => new[] { il.Create(OpCodes.Ldarg_1), il.Create(OpCodes.Call, kicked) });
+    }
+
+    // ShipFiringSmoke.Spawn(mortar, localShip, share of guns fired): the big
+    // cloud left after a whole broadside, up to 45 s, one on top of another.
+    // None for anyone: it hides ships and costs frames. Each gun keeps its
+    // own flash and puff of smoke (CannonShots).
+    private static void NoBroadsideCloud(ModuleDefinition module)
+    {
+        var method = RequireMethod(RequireType(module, "ShipFiringSmoke"), "Spawn", 3);
+        if (method.ReturnType.MetadataType != MetadataType.Void)
+            throw new InvalidOperationException($"{method.FullName}: expected a void method");
+        method.Body = new MethodBody(method);
+        method.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
     }
 
     // if (hook(...)) return;  before the stock body (void methods only).

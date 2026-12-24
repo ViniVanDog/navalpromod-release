@@ -260,7 +260,15 @@ static bool in_list(const json& list, long long id) {
     return false;
 }
 
+bool ClassPolicy::off(const std::string& kind, long long item_id) const {
+    return in_list(get(rule.at(kind), "off", json()), item_id);
+}
+
 std::string ClassPolicy::rejection(const std::string& kind, long long item_id) const {
+    return off(kind, item_id) ? "turned off on this server" : class_rejection(kind, item_id);
+}
+
+std::string ClassPolicy::class_rejection(const std::string& kind, long long item_id) const {
     const json& spec = rule.at(kind);
     if (in_list(spec.at("deny"), item_id)) return "excluded for this class";
     if (!spec.at("allow").is_null() && !in_list(spec.at("allow"), item_id)) return "outside this class allowlist";
@@ -282,6 +290,7 @@ std::string ClassPolicy::rejection(const std::string& kind, long long item_id) c
 
 ClientText ClassPolicy::rejection_text(const std::string& why) {
     const std::string blocked = "forbidden bonus for this class: ";
+    if (why == "turned off on this server") return client_text("item_off");
     if (why == "excluded for this class") return client_text("class_excluded");
     if (why == "outside this class allowlist") return client_text("class_allowlist");
     if (why.rfind(blocked, 0) == 0) return client_text("class_blocked_bonus", {why.substr(blocked.size())});
@@ -292,8 +301,12 @@ ClientText ClassPolicy::rejection_text(const std::string& why) {
 std::vector<const Template*> ClassPolicy::narrow(const std::string& kind, const std::vector<const Template*>& items) const {
     std::vector<const Template*> allowed;
     for (const Template* item : items)
-        if (allows(kind, item->id)) allowed.push_back(item);
-    if (!truthy(get(rule.at(kind), "cut", json(false)))) return allowed;
+        if (class_rejection(kind, item->id).empty()) allowed.push_back(item);
+    const auto on = [&](std::vector<const Template*> items_) {
+        items_.erase(std::remove_if(items_.begin(), items_.end(), [&](const Template* item) { return off(kind, item->id); }), items_.end());
+        return items_;
+    };
+    if (!truthy(get(rule.at(kind), "cut", json(false)))) return on(allowed);
     std::vector<long long> ids;
     ids.reserve(allowed.size());
     for (const Template* item : allowed) ids.push_back(item->id);
@@ -302,7 +315,7 @@ std::vector<const Template*> ClassPolicy::narrow(const std::string& kind, const 
     std::vector<const Template*> out;
     for (const Template* item : allowed)
         if (keep.count(item->id)) out.push_back(item);
-    return out;
+    return on(out);
 }
 
 std::optional<std::string> ClassPolicy::perk_conflict(const Economy& economy, const json& perks) const {
@@ -389,7 +402,7 @@ std::shared_ptr<const ClassPolicy> ClassRules::make_policy(const std::optional<s
             for (std::size_t index = 0; index < templates.size(); ++index)
                 if ((!level || !level_based ||
                      static_cast<long long>(index) == std::min<long long>(*level, static_cast<long long>(templates.size())) - 1) &&
-                    policy->allows("perks", templates[index]))
+                    policy->class_rejection("perks", templates[index]).empty())
                     pool.push_back(templates[index]);
         std::map<long long, long long> cost;
         for (long long perk : pool) cost[perk] = level ? 0 : economy->officer_perk_points_spent({perk});
@@ -429,6 +442,16 @@ void ClassRules::check() const {
         }
     std::set<long long> perks;
     for (const auto& [level, templates] : economy->officer_perk_groups()) perks.insert(templates.begin(), templates.end());
+    for (const auto& [mode, by_class] : sets.items())
+        for (const auto& [name, kinds] : by_class.items())
+            for (const auto& [kind, spec] : kinds.items())
+                for (const json& id : get(spec, "off", json::array())) {
+                    const long long item = id.get<long long>();
+                    const long long type = economy->has(item) && economy->at(item).template_class == "ModuleTemplate"
+                                               ? economy->at(item).field("ModuleType", -1) : -1;
+                    if (!perks.count(item) && type != 0 && type != 1)
+                        throw PromodError("ruleset items." + std::to_string(item) + ".offered: not a book, upgrade or officer perk");
+                }
     std::vector<std::optional<std::string>> modes{std::nullopt};
     for (const auto& [mode, value] : sets.items()) modes.push_back(mode);
     for (const auto& mode : modes) {

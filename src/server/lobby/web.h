@@ -26,7 +26,7 @@ namespace promod {
 
 constexpr std::size_t kMaxBody = 64 * 1024;
 constexpr const char* kSessionHeader = "X-Promod-Session";
-constexpr const char* kVersion = "0.1.1";
+constexpr const char* kVersion = "0.1.2";
 
 // One HTTP reply, before it goes on the wire.
 struct Reply {

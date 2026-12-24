@@ -225,7 +225,13 @@ constexpr std::int32_t kFirstShipSceneId = 100;
 constexpr std::int32_t kLocalShipSceneId = kFirstShipSceneId;  // self-test fixtures
 constexpr std::int32_t kTargetShipSceneId = kFirstShipSceneId + 1;
 constexpr std::size_t kMaxShipsPerTeam = 25;
-constexpr unsigned short kMaxBattleClients = static_cast<unsigned short>(kMaxShipsPerTeam * 2);
+// Connections at once: everyone a lobby can hold ([server] max_players goes to
+// 64: both teams of 25 and the players who watch), and room for captains who
+// reconnect before RakNet has given up their old connection (10 s).
+constexpr unsigned short kMaxLobbyPlayers = 64;
+constexpr unsigned short kReconnectSpare = 16;
+constexpr unsigned short kMaxBattleClients = kMaxLobbyPlayers + kReconnectSpare;
+static_assert(kMaxLobbyPlayers >= 2 * kMaxShipsPerTeam, "both full teams must fit");
 // ShipHold.MaxBullets: the client's "unlimited" hold amount, which every hold
 // type is synced with (vanilla ammunition is not consumed in battle).
 constexpr std::int32_t kMaxBullets = 900000;
@@ -538,6 +544,14 @@ struct BattleShip {
     // before the exact tests).
     mutable float collider_radius = -1.0f;
     mutable float footprint_radius = -1.0f;
+    // What the hull and its spars take up on the water (ship_reach), worked
+    // out on first use; bow < 0: not yet.
+    struct Reach {
+        float bow = -1.0f;    // from the middle to the bowsprit's end
+        float stern = 0.0f;   // to the taffrail, or a boom past it
+        float beam = 0.0f;    // half the hull's width
+    };
+    mutable Reach reach;
     // Yard angles and the hull's best auto-trimmed sail force (sailing.h).
     naval::YardState yards;
     float sail_reference = 0.0f;
@@ -666,6 +680,17 @@ struct BattleShip {
     bool bot_escaping = false;
     float bot_escape_heading = 0.0f;
     float bot_escape_until = 0.0f;
+    // Working free of another hull (plan_bot_break_away): the manoeuvre it
+    // holds, since when, and when it may choose again. `touching_for`: how
+    // long this hull has been against another, less the time it was off it
+    // (step_simulation); a bot and a captain's ship alike.
+    float touching_for = 0.0f;
+    bool bot_breaking_away = false;
+    std::int8_t bot_break_drive = 0;   // 1 ahead, -1 astern
+    std::int8_t bot_break_turn = 0;    // 1 to starboard, -1 to port
+    float bot_break_since = 0.0f;
+    float bot_break_until = 0.0f;
+    float bot_break_clear_by = 0.0f;   // when it should be clear, as first tried
     // Its habits this battle, drawn when it first decides: factors on its
     // fighting range and its wait between firing turns, so the published
     // defaults are not a script of what every bot will do.
@@ -1103,6 +1128,10 @@ void prepare_ship(BattleShip& ship, const naval::CombatTables& tables, const nav
     ship.bot_brace_direction = 0.0f;
     ship.bot_escaping = false;
     ship.bot_escape_heading = ship.bot_escape_until = 0.0f;
+    ship.touching_for = 0.0f;
+    ship.bot_breaking_away = false;
+    ship.bot_break_drive = ship.bot_break_turn = 0;
+    ship.bot_break_since = ship.bot_break_until = ship.bot_break_clear_by = 0.0f;
     ship.bot_range = 0.0f;
     ship.bot_habits = false;
     ship.bot_range_factor = ship.bot_yaw_cooldown_factor = 1.0f;
@@ -1232,7 +1261,7 @@ bool load_battle_ship(const std::string& database, const std::string& ship_data,
     }
     ship.loadout = std::move(loadout);
     ship.model = std::move(model);
-    ship.collider_radius = ship.footprint_radius = -1.0f;
+    ship.collider_radius = ship.footprint_radius = ship.reach.bow = -1.0f;
     reset_cannon_reloads(ship);
     init_rigging(ship);
     return true;
@@ -4162,14 +4191,8 @@ float footprint_radius(const BattleShip& ship) {
     return ship.footprint_radius = radius + kQuickRejectMargin;
 }
 
-bool footprints_overlap(const BattleShip& first, const BattleShip& second, ShipContact& contact) {
-    const float dx = first.motion.x - second.motion.x, dz = first.motion.z - second.motion.z;
-    const float reach = footprint_radius(first) + footprint_radius(second);
-    if (dx * dx + dz * dz > reach * reach) {
-        return false;
-    }
-    const auto a = world_footprint(first);
-    const auto b = world_footprint(second);
+// The test itself, on two outlines in the world.
+bool outlines_overlap(const std::vector<Vec3>& a, const std::vector<Vec3>& b, ShipContact& contact) {
     if (a.size() < 3 || b.size() < 3) {
         return false;
     }
@@ -4204,6 +4227,92 @@ bool footprints_overlap(const BattleShip& first, const BattleShip& second, ShipC
         }
     }
     return true;
+}
+
+bool footprints_overlap(const BattleShip& first, const BattleShip& second, ShipContact& contact) {
+    const float dx = first.motion.x - second.motion.x, dz = first.motion.z - second.motion.z;
+    const float reach = footprint_radius(first) + footprint_radius(second);
+    if (dx * dx + dz * dz > reach * reach) {
+        return false;
+    }
+    return outlines_overlap(world_footprint(first), world_footprint(second), contact);
+}
+
+// What a hull takes up on the water: its footprint, and fore and aft its
+// spars as well (mast sections and sails, layers 29 and 28), so whoever
+// keeps clear of a ship keeps clear of its bowsprit. The spars count up to
+// 0.45 of the footprint's length past it. Without a footprint, the prefab's
+// length and beam and a bowsprit of a quarter of the length.
+const BattleShip::Reach& ship_reach(const BattleShip& ship) {
+    BattleShip::Reach& reach = ship.reach;
+    if (reach.bow >= 0.0f) return reach;
+    if (ship.footprint.size() < 3) {
+        const float length = std::max(ship.model.hull_length, 1.0f);
+        reach.stern = length * 0.5f;
+        reach.beam = (ship.model.ship_size_x > 0.0f ? ship.model.ship_size_x : length * 0.25f) * 0.5f;
+        reach.bow = length * 0.75f;
+        return reach;
+    }
+    float fore = 0.0f, aft = 0.0f, side = 0.0f;
+    for (const auto& p : ship.footprint) {
+        side = std::max(side, std::fabs(p[0]));
+        fore = std::max(fore, p[1]);
+        aft = std::max(aft, -p[1]);
+    }
+    float bow = fore, stern = aft;
+    for (const auto& box : ship.model.boxes) {
+        if (box.layer != 28 && box.layer != 29) continue;
+        float half = 0.0f;
+        for (const auto& axis : box.axes) half += std::fabs(axis[2]);
+        bow = std::max(bow, box.centre[2] + half);
+        stern = std::max(stern, half - box.centre[2]);
+    }
+    const float spars = 0.45f * (fore + aft);
+    reach.beam = side;
+    reach.stern = std::min(stern, aft + spars);
+    reach.bow = std::min(bow, fore + spars);
+    return reach;
+}
+
+// The least distance between two segments on the water.
+float segment_distance_xz(Vec3 a0, Vec3 a1, Vec3 b0, Vec3 b1) {
+    const float ux = a1.x - a0.x, uz = a1.z - a0.z, vx = b1.x - b0.x, vz = b1.z - b0.z;
+    const float wx = a0.x - b0.x, wz = a0.z - b0.z;
+    const float cross = ux * vz - uz * vx;
+    if (std::fabs(cross) > 1e-6f) {
+        const float s = (vx * wz - vz * wx) / cross, t = (ux * wz - uz * wx) / cross;
+        if (s >= 0.0f && s <= 1.0f && t >= 0.0f && t <= 1.0f) return 0.0f;
+    }
+    const auto to_segment = [](float px, float pz, float dx, float dz) {  // p from the segment's start, d along it
+        const float along = std::clamp((px * dx + pz * dz) / std::max(dx * dx + dz * dz, 1e-6f), 0.0f, 1.0f);
+        const float ex = px - dx * along, ez = pz - dz * along;
+        return ex * ex + ez * ez;
+    };
+    return std::sqrt(std::min({to_segment(wx, wz, vx, vz), to_segment(wx + ux, wz + uz, vx, vz),
+                               to_segment(-wx, -wz, ux, uz), to_segment(vx - wx, vz - wz, ux, uz)}));
+}
+
+// The water between two hulls lying at the given places, spars fore and aft
+// included; negative when they overlap.
+float hull_gap(const BattleShip& first, float x, float z, float sine, float cosine,
+               const BattleShip& second, float other_x, float other_z, float other_sine, float other_cosine) {
+    // Each keel line drawn in by half its beam, so its round ends are the ship's.
+    const auto& a = ship_reach(first);
+    const auto& b = ship_reach(second);
+    const float a_bow = a.bow - a.beam, a_stern = a.stern - a.beam;
+    const float b_bow = b.bow - b.beam, b_stern = b.stern - b.beam;
+    return segment_distance_xz({x + sine * a_bow, 0.0f, z + cosine * a_bow},
+                               {x - sine * a_stern, 0.0f, z - cosine * a_stern},
+                               {other_x + other_sine * b_bow, 0.0f, other_z + other_cosine * b_bow},
+                               {other_x - other_sine * b_stern, 0.0f, other_z - other_cosine * b_stern}) -
+           a.beam - b.beam;
+}
+
+float hull_gap(const BattleShip& first, const BattleShip& second) {
+    constexpr float kRadians = 3.14159265358979323846f / 180.0f;
+    const float a = first.motion.heading_deg * kRadians, b = second.motion.heading_deg * kRadians;
+    return hull_gap(first, first.motion.x, first.motion.z, std::sin(a), std::cos(a),
+                    second, second.motion.x, second.motion.z, std::sin(b), std::cos(b));
 }
 
 void bleed_speed_into(naval::ShipMotion& motion, Vec3 towards_other) {
@@ -4247,6 +4356,18 @@ int resolve_ship_contacts(std::vector<BattleShip>& ships, std::vector<ContactEve
         }
     }
     return contacts;
+}
+
+// How long each hull has been against another (BattleShip::touching_for).
+// Hulls pushed apart come together again every few steps, so time off counts
+// down as time on counts up, to 5 seconds of it: a brush is soon forgotten.
+void note_touching(std::vector<BattleShip>& ships, const std::vector<ContactEvent>& contacts, float step_seconds) {
+    for (BattleShip& ship : ships) ship.touching_for = std::max(0.0f, ship.touching_for - step_seconds);
+    for (const ContactEvent& contact : contacts) {
+        for (const std::size_t index : {contact.first, contact.second}) {
+            ships[index].touching_for = std::min(5.0f, ships[index].touching_for + 2.0f * step_seconds);
+        }
+    }
 }
 
 // SlotId of the module a hit zone belongs to: armour meshes carry their slot
@@ -4879,7 +5000,7 @@ float bot_land_cost(const naval::BattleTerrain& terrain, const BattleShip& ship,
 // A heading the sails cannot drive (in irons) is a last resort: a hull with
 // no way on cannot steer, and a land or collision cost could otherwise make
 // it the best of a poor choice, over sailing along a shore.
-// `extra_cost` (0..1 per heading) steers a bot off a collision course.
+// `extra_cost` (per heading) steers a bot off land and other hulls.
 constexpr float kBotMinWayPower = 0.2f;
 constexpr float kBotNoWayCost = 1.0f;
 
@@ -5137,7 +5258,6 @@ constexpr float kBotHumanCrowdCost = 0.08f;
 // instead of chasing each other away from them.
 constexpr float kBotHumanAnchor = 2.0f;
 constexpr float kBotCrowdCost = 0.25f;
-constexpr float kBotCollisionSeconds = 20.0f;
 constexpr float kBotRakeArc = 35.0f;         // degrees either side of bow or stern
 // A running merchant eases to battle sails beyond this, so a slower captain
 // still catches it: the battle cannot be left before it ends.
@@ -5355,8 +5475,8 @@ int choose_bot_target(const std::vector<BattleShip>& ships, std::size_t index, f
 }
 
 // Every hull's heading as its sine and cosine, from the radians that
-// ship_velocity_xz and bot_collision_cost work out: best_heading weighs the
-// costs below at 72 headings a decision, and they read every other hull's
+// ship_velocity_xz works out: best_heading weighs the
+// spacing cost below at 72 headings a decision, and they read every other hull's
 // course each time, so the sines are taken once a decision instead of 72
 // times. The same floats either way.
 struct HeadingTrig {
@@ -5378,44 +5498,167 @@ std::pair<float, float> ship_velocity_xz(const naval::ShipMotion& motion, const 
             trig.cosine * motion.speed_mps - trig.sine * motion.lateral_speed_mps};
 }
 
-// How far a heading would put `ships[index]` on a collision course with
-// another hull within kBotCollisionSeconds: 0 clear, towards 1 for a
-// contact soon. Closest approach of straight courses at present speeds
-// (a bot's at least 2 m/s, so a ship getting under way looks ahead too).
-// `trig`, when given, is heading_trig of `ships`.
-float bot_collision_cost(const std::vector<BattleShip>& ships, std::size_t index, float heading,
-                         const std::vector<HeadingTrig>* trig = nullptr) {
+// Keeping clear of other hulls. A bot follows its own course ahead as its
+// hull will really sail it: the present swing carries on while the helm goes
+// over, the turn builds up to what the hull has at its present speed, then
+// the new course holds. Every other hull keeps its speed and, for a while,
+// its swing. Both take up their whole length with the bowsprit, and half
+// their beam (ship_reach), and a bot wants kBotClearance metres of water
+// between them, and kBotClearanceShare of both hull lengths. The largest
+// hulls need some 300 m to turn away from a ship ahead, hence the look
+// kBotCollisionSeconds ahead.
+constexpr float kBotCollisionSeconds = 48.0f;
+constexpr float kBotCollisionStep = 1.5f;
+constexpr float kBotClearance = 10.0f;
+constexpr float kBotClearanceShare = 0.1f;
+// The cost (best_heading's scale; land costs 2 to 3) of a course that meets
+// a hull at once, of one that meets it at the end of the look ahead, and of
+// one that only just passes, at once.
+constexpr float kBotCollisionCost = 2.0f;
+constexpr float kBotLateCollisionCost = 0.8f;
+constexpr float kBotClosePassCost = 0.8f;
+constexpr float kBotPassingHold = 12.0f;   // seconds clear ahead for a steady helm
+
+// The hulls near one bot, and where each will be at every step of the look
+// ahead: worked out once a decision, read for each heading.
+struct BotTraffic {
+    struct Hull {
+        const BattleShip* ship = nullptr;
+        float clearance = 0.0f;   // metres of water wanted
+        float gap = 0.0f;         // metres of water now
+        float radius = 0.0f;      // both hulls' reach: farther apart than this and `clearance`, nothing to weigh
+        int first = 1, last = 0;  // the steps at which any course at all could bring them that near
+    };
+    struct Pose {
+        float x = 0.0f, z = 0.0f, sine = 0.0f, cosine = 1.0f;
+    };
+    static constexpr int kSteps = static_cast<int>(kBotCollisionSeconds / kBotCollisionStep);
+    std::vector<Hull> hulls;
+    std::vector<Pose> poses;      // hulls x (kSteps + 1)
+    float turn_rate = 0.0f;       // degrees per second the bot's turn builds up to
+    float turn_seconds = 0.0f;    // how long the build-up takes
+};
+
+void bot_traffic(const std::vector<BattleShip>& ships, std::size_t index, const naval::ShipStats& stats,
+                 BotTraffic& traffic) {
+    constexpr float kRadians = 3.14159265358979323846f / 180.0f;
     const BattleShip& bot = ships[index];
-    const float radians = heading * 3.14159265358979323846f / 180.0f;
-    const float speed = std::max(bot.motion.speed_mps, 2.0f);
-    const float vx = std::sin(radians) * speed;
-    const float vz = std::cos(radians) * speed;
-    float cost = 0.0f;
+    traffic.hulls.clear();
+    traffic.poses.clear();
+    const float share = std::clamp(std::fabs(bot.motion.speed_mps) / std::max(stats.max_speed_mps, 0.1f), 0.0f, 1.0f);
+    // The rudder's hold on the water at this speed; with little way on the
+    // yards turn the hull (steer_by_yards), at a degree or so a second.
+    const float hold = stats.turning_curve.empty()
+        ? share : naval::evaluate_curve(stats.turning_curve.data(), stats.turning_curve.size(), share);
+    traffic.turn_rate = std::max(stats.turning_speed_deg * std::clamp(hold, 0.0f, 1.0f), 1.0f);
+    traffic.turn_seconds = std::clamp(stats.rudder_time + 0.5f * stats.rudder_half_turn_time, 1.0f, 12.0f);
+    const float reach = std::max(ship_reach(bot).bow, ship_reach(bot).stern);
+    const float speed = std::max(std::fabs(bot.motion.speed_mps), 2.0f);
     for (std::size_t other = 0; other < ships.size(); ++other) {
         const BattleShip& ship = ships[other];
-        if (other == index || ship.flooding.sunk) continue;
-        const float rx = ship.motion.x - bot.motion.x;
-        const float rz = ship.motion.z - bot.motion.z;
-        const float lengths = std::max(bot.model.hull_length, 1.0f) + std::max(ship.model.hull_length, 1.0f);
-        if (rx * rx + rz * rz > lengths * lengths * 16.0f) continue;
-        HeadingTrig other_trig;
-        if (trig != nullptr) {
-            other_trig = (*trig)[other];
-        } else {
-            const float other_radians = ship.motion.heading_deg * 3.14159265358979323846f / 180.0f;
-            other_trig = {std::sin(other_radians), std::cos(other_radians)};
+        if (other == index) continue;   // a wreck still stands in the way (resolve_ship_contacts)
+        BotTraffic::Hull hull;
+        hull.ship = &ship;
+        hull.radius = reach + std::max(ship_reach(ship).bow, ship_reach(ship).stern);
+        hull.clearance = kBotClearance + kBotClearanceShare *
+            (std::max(bot.model.hull_length, 1.0f) + std::max(ship.model.hull_length, 1.0f));
+        const float dx = ship.motion.x - bot.motion.x, dz = ship.motion.z - bot.motion.z;
+        const float far = hull.radius + hull.clearance +
+            (speed + std::hypot(ship.motion.speed_mps, ship.motion.lateral_speed_mps)) * kBotCollisionSeconds;
+        if (dx * dx + dz * dz > far * far) continue;
+        const std::size_t start = traffic.poses.size();
+        // Its swing holds for 45 degrees at most (predict_pose), and none
+        // for a hull that is hardly moving.
+        const float rate = std::fabs(ship.motion.speed_mps) > 0.5f
+            ? ship.motion.final_turn_speed_deg + ship.motion.mast_turn_speed_deg : 0.0f;
+        float x = ship.motion.x, z = ship.motion.z, turned = 0.0f;
+        for (int step = 0; step <= BotTraffic::kSteps; ++step) {
+            const float radians = (ship.motion.heading_deg + turned) * kRadians;
+            const BotTraffic::Pose pose{x, z, std::sin(radians), std::cos(radians)};
+            traffic.poses.push_back(pose);
+            const float worth = hull.radius + hull.clearance + speed * static_cast<float>(step) * kBotCollisionStep;
+            const float ox = x - bot.motion.x, oz = z - bot.motion.z;
+            if (step > 0 && ox * ox + oz * oz <= worth * worth) {
+                if (hull.last == 0) hull.first = step;
+                hull.last = step;
+            }
+            x += (pose.sine * ship.motion.speed_mps + pose.cosine * ship.motion.lateral_speed_mps) * kBotCollisionStep;
+            z += (pose.cosine * ship.motion.speed_mps - pose.sine * ship.motion.lateral_speed_mps) * kBotCollisionStep;
+            turned = std::clamp(turned + rate * kBotCollisionStep, -45.0f, 45.0f);
         }
-        const float dvx = other_trig.sine * ship.motion.speed_mps - vx;
-        const float dvz = other_trig.cosine * ship.motion.speed_mps - vz;
-        // Already drawing apart on this heading: no cost, so a bot alongside
-        // another can still tell the headings that clear it.
-        const float closing = dvx * dvx + dvz * dvz;
-        const float approach = -(rx * dvx + rz * dvz);
-        if (closing < 1e-4f || approach <= 0.0f) continue;
-        const float t = std::min(approach / closing, kBotCollisionSeconds);
-        const float miss = std::hypot(rx + dvx * t, rz + dvz * t);
-        if (miss < lengths * 0.4f + 10.0f) {
-            cost = std::max(cost, 1.0f - t / kBotCollisionSeconds);
+        if (hull.last == 0) {
+            traffic.poses.resize(start);
+            continue;
+        }
+        hull.gap = hull_gap(bot, ship);
+        traffic.hulls.push_back(hull);
+    }
+}
+
+// What coming to `heading` costs for the hulls near `bot`: 0 when it keeps
+// its clearance of them all, up to kBotCollisionCost for a course that is
+// about to meet one. Only water a course loses counts: with another hull
+// close by already, the headings that open the gap cost nothing, and between
+// those that keep it, the one that is clearer soon costs less.
+// `within`: look no farther ahead than this many seconds.
+float bot_collision_cost(const BotTraffic& traffic, const BattleShip& bot, float heading,
+                         float within = kBotCollisionSeconds) {
+    if (traffic.hulls.empty()) return 0.0f;
+    constexpr float kRadians = 3.14159265358979323846f / 180.0f;
+    const int steps = std::min(BotTraffic::kSteps, static_cast<int>(within / kBotCollisionStep));
+    std::array<BotTraffic::Pose, BotTraffic::kSteps + 1> path;
+    const float speed = std::max(bot.motion.speed_mps, 2.0f);
+    float x = bot.motion.x, z = bot.motion.z;
+    float left = std::remainder(heading - bot.motion.heading_deg, 360.0f);
+    float rate = bot.motion.final_turn_speed_deg + bot.motion.mast_turn_speed_deg;
+    const float build = traffic.turn_rate / traffic.turn_seconds * kBotCollisionStep;
+    float radians = (heading - left) * kRadians;
+    path[0] = {x, z, std::sin(radians), std::cos(radians)};
+    for (int step = 1; step <= steps; ++step) {
+        const BotTraffic::Pose& before = path[static_cast<std::size_t>(step) - 1];
+        BotTraffic::Pose& now = path[static_cast<std::size_t>(step)];
+        if (left == 0.0f && rate == 0.0f) {   // steadied on the course
+            now.sine = before.sine;
+            now.cosine = before.cosine;
+        } else {
+            const float wanted = std::clamp(left / kBotCollisionStep, -traffic.turn_rate, traffic.turn_rate);
+            rate = wanted > rate ? std::min(wanted, rate + build) : std::max(wanted, rate - build);
+            left -= rate * kBotCollisionStep;
+            if (std::fabs(left) < 0.1f && std::fabs(rate) <= build) left = rate = 0.0f;
+            radians = (heading - left) * kRadians;
+            now.sine = std::sin(radians);
+            now.cosine = std::cos(radians);
+        }
+        x += 0.5f * (before.sine + now.sine) * speed * kBotCollisionStep;
+        z += 0.5f * (before.cosine + now.cosine) * speed * kBotCollisionStep;
+        now.x = x;
+        now.z = z;
+    }
+    float cost = 0.0f;
+    for (std::size_t other = 0; other < traffic.hulls.size(); ++other) {
+        const BotTraffic::Hull& hull = traffic.hulls[other];
+        const BotTraffic::Pose* poses = &traffic.poses[other * (BotTraffic::kSteps + 1)];
+        // Closer than it likes already: it must not get closer still.
+        const float clearance = std::min(hull.clearance, std::max(hull.gap - 1.0f, 2.0f));
+        const float worth = hull.radius + hull.clearance;
+        float soon = hull.gap;
+        for (int step = hull.first; step <= std::min(steps, hull.last); ++step) {
+            const BotTraffic::Pose &own = path[static_cast<std::size_t>(step)], &its = poses[step];
+            const float dx = own.x - its.x, dz = own.z - its.z;
+            const bool apart = dx * dx + dz * dz > worth * worth;
+            const float gap = apart ? hull.clearance
+                : hull_gap(bot, own.x, own.z, own.sine, own.cosine, *hull.ship, its.x, its.z, its.sine, its.cosine);
+            if (step * kBotCollisionStep <= 15.0f) soon = gap;
+            if (gap >= clearance || (hull.gap < 2.0f && gap >= hull.gap)) continue;
+            const float late = static_cast<float>(step) / static_cast<float>(BotTraffic::kSteps);
+            if (gap <= 1.0f) {
+                cost = std::max(cost, kBotCollisionCost + (kBotLateCollisionCost - kBotCollisionCost) * late);
+                break;   // the first contact is the dearest
+            }
+            cost = std::max(cost, kBotClosePassCost * (1.0f - gap / std::max(clearance, 1.0f)) * (1.0f - 0.6f * late));
+        }
+        if (hull.gap < hull.clearance && soon < hull.clearance) {
+            cost = std::max(cost, 0.4f * (1.0f - std::max(soon, 0.0f) / hull.clearance));
         }
     }
     return cost;
@@ -5939,6 +6182,249 @@ naval::ShipMotion server_lookahead(const BattleShip& ship, float seconds, bool n
     }
     return lookahead_motion(ship.motion, stats, ship.control, ship.nostalgia_forces, tuning, nostalgia,
                             ship.yards.front_manual || ship.yards.rear_manual, ship.bot && !ship.commanded, seconds);
+}
+
+// Working free of another hull. A bot whose hull has been against another
+// for kBotTouchSeconds, or that lies against one with hardly any way on,
+// stops sailing for its enemy and does what a captain does: furl the jibs,
+// lay the yards aback and go astern, swing where it lies, or draw ahead,
+// with the rudder and the yards turning the bow one way, the other, or not
+// at all. It tries each in its head on the server's own motion model (its
+// present way, sails, yards and wind, the hulls and the land about it),
+// kept up or followed by drawing ahead, takes the one that is clear of
+// every hull soonest, and holds it until it has kBotBrokenAway metres of
+// water. Now and then it looks again, and changes only for a way that is
+// much quicker. Its commands are a player's: sail, jibs, rudder and yards.
+constexpr float kBotTouchSeconds = 1.0f;
+constexpr float kBotBrokenAway = 12.0f;       // metres of water
+constexpr float kBotBreakLook = 80.0f;        // seconds tried ahead
+constexpr float kBotBreakFirst = 25.0f;       // ... of them on the manoeuvre before drawing ahead
+constexpr float kBotBreakAgain = 12.0f;       // seconds before it looks again
+constexpr float kBotBreakStep = 0.25f;
+constexpr float kBotBreakLate = 5.0f;         // seconds past its time before a way is given up
+constexpr float kBotBreakYardSeconds = 5.0f;  // how often the tried yards are laid anew
+constexpr float kBotBreakChange = 10.0f;      // seconds quicker a new way must be
+
+struct BreakAway {
+    int drive = 0;          // 1 ahead, 0 swinging where it lies, -1 astern
+    int turn = 0;           // 1 to starboard, -1 to port
+    float clear_in = 0.0f;  // seconds until kBotBrokenAway metres of water; kBotBreakLook: not in sight
+};
+
+// The yards for a manoeuvre, over their travel in quarters: the forward
+// force it wants, and the swing. (The legacy sailing model's yards swing no
+// hull, so there `turn` is 0 here and the rudder's alone.)
+YardBrace break_away_yards(const naval::ShipModel& model, float wind_angle, float sail_level_percent, int drive, int turn) {
+    float front_limit = 0.0f, rear_limit = 0.0f;
+    for (const naval::SailMast& mast : model.masts) {
+        if (mast.type != 0) continue;
+        if (mast.control == 1 || mast.control == 3) front_limit = static_cast<float>(mast.max_angle);
+        else if (mast.control == 2) rear_limit = static_cast<float>(mast.max_angle);
+    }
+    naval::YardState yards = auto_trimmed_yards(model, wind_angle);
+    yards.front_manual = yards.rear_manual = true;
+    YardBrace best;
+    float best_score = -1e9f;
+    for (int front = -2; front <= 2; ++front) {
+        for (int rear = -2; rear <= 2; ++rear) {
+            if (rear != 0 && rear_limit <= 0.0f) continue;
+            yards.front = front_limit * static_cast<float>(front) / 2.0f;
+            yards.rear = rear_limit * static_cast<float>(rear) / 2.0f;
+            const naval::SailForces forces =
+                naval::nostalgia_sail_forces(model, wind_angle, yards, sail_level_percent, drive <= 0);
+            const float torque = (forces.front_mast_torque + forces.rear_mast_torque) * static_cast<float>(turn);
+            const float score = 2.0f * forces.forward * static_cast<float>(drive) + torque;
+            if (score > best_score) {
+                best_score = score;
+                best = {yards.front, yards.rear, torque};
+            }
+        }
+    }
+    return best;
+}
+
+// Of the ways out for `ships[index]` (see above), the best. `wanted`: the
+// heading it would sail if it were free, which settles a close choice.
+// `held`: the manoeuvre it is on, or nullptr; `failed`: it should have been
+// clear by now, so another way is taken.
+BreakAway plan_bot_break_away(const std::vector<BattleShip>& ships, std::size_t index, float wanted, float wind_heading,
+                              const naval::ShipStats& stats, const naval::NostalgiaSailingTuning& tuning, bool nostalgia,
+                              const naval::BattleTerrain& terrain, const BreakAway* held = nullptr, bool failed = false) {
+    constexpr float kRadians = 3.14159265358979323846f / 180.0f;
+    const BattleShip& bot = ships[index];
+    struct Near {
+        const BattleShip* ship;
+        std::vector<Vec3> outline;
+        float vx, vz, sine, cosine;
+    };
+    std::vector<Near> near;
+    for (std::size_t other = 0; other < ships.size(); ++other) {
+        const BattleShip& ship = ships[other];
+        if (other == index || std::hypot(ship.motion.x - bot.motion.x, ship.motion.z - bot.motion.z) >
+                                  ship_reach(bot).bow + ship_reach(ship).bow + 60.0f) continue;
+        const auto [vx, vz] = ship_velocity_xz(ship.motion);
+        near.push_back({&ship, world_footprint(ship), vx, vz, std::sin(ship.motion.heading_deg * kRadians),
+                        std::cos(ship.motion.heading_deg * kRadians)});
+    }
+    const bool shore = land_near(terrain, bot, 4.0f * std::max(bot.model.hull_length, 1.0f));
+    const naval::SailForceBonuses bonuses = sail_force_bonuses(bot);
+    const std::vector<float> health = mast_health(bot);
+    const float wind_factor = std::clamp(1.0f - bot.wind_shadow, 0.0f, 1.0f);
+    std::vector<float> pushed;
+    std::vector<Vec3> own, theirs;
+    const auto lever = [](float to, float from) { return std::clamp((to - from) / kBotYardCommandDegrees, -1.0f, 1.0f); };
+    // Seconds until clear, more for one that is not or that ends badly.
+    const auto try_way = [&](int first_drive, int turn, bool then_ahead, float give_up, float& clear_in) {
+        naval::ShipMotion motion = bot.motion;
+        naval::YardState yards = bot.yards;
+        naval::ShipControl control;
+        control.sail = naval::SailState::Full;
+        control.rudder = static_cast<float>(turn);
+        YardBrace brace;
+        naval::SailForces forces;
+        pushed.assign(near.size() * 2, 0.0f);
+        clear_in = kBotBreakLook;
+        float water = 0.0f, foul = 0.0f, aground = 0.0f;
+        const int steps = static_cast<int>(kBotBreakLook / kBotBreakStep);
+        const int lay = static_cast<int>(kBotBreakYardSeconds / kBotBreakStep);
+        for (int step = 0; step < steps; ++step) {
+            const float after = static_cast<float>(step + 1) * kBotBreakStep;
+            if (after + 0.1f * foul + 2.0f * aground >= give_up) return give_up;   // no better than the best so far
+            const int drive = then_ahead && after > kBotBreakFirst ? 1 : first_drive;
+            const float wind_angle = naval::ship_wind_angle(motion.heading_deg, wind_heading);
+            if (step % lay == 0) {
+                brace = break_away_yards(bot.model, wind_angle, std::max(motion.sail_level_percent, 50.0f), drive,
+                                         nostalgia ? turn : 0);
+            }
+            naval::step_yards(yards, bot.model, bot.loadout.rhea_turn_speed, bot.loadout.spanker_turn_speed,
+                              lever(brace.front, yards.front), lever(brace.rear, yards.rear), wind_angle, kBotBreakStep);
+            // Aground as step_simulation has it: no way ahead, a pivot by the helm.
+            const bool grounded = shore && naval::feelers_touch(terrain, motion.x, motion.z, motion.heading_deg,
+                                                                bot.model.hull_length, bot.model.hull_height);
+            if (grounded) motion.speed_mps = std::min(motion.speed_mps, 0.0f);
+            if (nostalgia) {
+                if (step % 4 == 0) {
+                    forces = naval::nostalgia_sail_forces(bot.model, wind_angle, yards, std::max(motion.sail_level_percent, 0.0f),
+                                                          drive <= 0, &health, bonuses);
+                    forces.forward *= wind_factor;
+                    forces.front_mast_torque *= wind_factor;
+                    forces.rear_mast_torque *= wind_factor;
+                }
+                naval::SailForces driving = forces;
+                if (grounded) driving.forward = std::min(driving.forward, 0.0f);
+                naval::update_nostalgia_sail_level(motion, stats, control.sail, kBotBreakStep);
+                naval::step_nostalgia_ship(motion, stats, control, driving, tuning, true, true, kBotBreakStep);
+            } else {
+                control.sail_power = naval::sail_power(bot.model, bot.sail_reference, wind_angle, yards, &health, bonuses);
+                if (grounded) control.sail_power = std::min(control.sail_power, 0.0f);
+                naval::step_ship(motion, stats, control, kBotBreakStep);
+            }
+            if (grounded) {
+                motion.heading_deg = naval::grounded_heading(motion.heading_deg, control.rudder, stats.turning_speed_deg,
+                                                             kBotBreakStep);
+                aground += kBotBreakStep;
+            }
+            // Against the others, as resolve_ship_contacts has it: each
+            // gives way by half, and the way into the other hull is lost.
+            const float sine = std::sin(motion.heading_deg * kRadians), cosine = std::cos(motion.heading_deg * kRadians);
+            water = std::numeric_limits<float>::max();
+            for (std::size_t other = 0; other < near.size(); ++other) {
+                const Near& hull = near[other];
+                const float ox = pushed[other * 2] + hull.vx * after, oz = pushed[other * 2 + 1] + hull.vz * after;
+                const float gap = hull_gap(bot, motion.x, motion.z, sine, cosine, *hull.ship, hull.ship->motion.x + ox,
+                                           hull.ship->motion.z + oz, hull.sine, hull.cosine);
+                water = std::min(water, gap);
+                if (gap >= 2.0f) continue;
+                own.clear();
+                for (const auto& p : bot.footprint) {
+                    own.push_back({motion.x + p[0] * cosine + p[1] * sine, 0.0f, motion.z - p[0] * sine + p[1] * cosine});
+                }
+                theirs = hull.outline;
+                for (Vec3& p : theirs) p = p + Vec3{ox, 0.0f, oz};
+                ShipContact contact;
+                if (!outlines_overlap(own, theirs, contact)) continue;
+                const Vec3 push = contact.normal * (contact.depth * 0.5f);
+                motion.x -= push.x;
+                motion.z -= push.z;
+                pushed[other * 2] += push.x;
+                pushed[other * 2 + 1] += push.z;
+                bleed_speed_into(motion, contact.normal);
+                foul += kBotBreakStep;
+            }
+            if (water >= kBotBrokenAway) {
+                clear_in = after;
+                break;
+            }
+        }
+        const float short_of = clear_in < kBotBreakLook ? 0.0f : kBotBrokenAway - std::clamp(water, -20.0f, kBotBrokenAway);
+        const float off = std::fabs(wrap180(wanted - motion.heading_deg)) / 180.0f;
+        return clear_in + 3.0f * short_of + 0.1f * foul + 2.0f * aground + 4.0f * off;
+    };
+    BreakAway best;
+    float best_score = 1e9f;
+    if (held != nullptr && !failed) {
+        best = *held;
+        for (const bool then_ahead : {false, true}) {
+            float clear_in = 0.0f;
+            const float score = try_way(held->drive, held->turn, then_ahead, best_score, clear_in);
+            if (score < best_score) {
+                best_score = score;
+                best.clear_in = clear_in;
+            }
+        }
+        best_score -= kBotBreakChange;
+    }
+    for (const int drive : {-1, 1, 0}) {
+        for (const int turn : {0, -1, 1}) {
+            for (const bool then_ahead : {false, true}) {
+                if ((drive == 0 && (turn == 0 || !nostalgia)) || (drive == 1 && then_ahead)) continue;
+                if (failed && held != nullptr && drive == held->drive && turn == held->turn) continue;
+                float clear_in = 0.0f;
+                const float score = try_way(drive, turn, then_ahead, best_score, clear_in);
+                if (score < best_score) {
+                    best_score = score;
+                    best = {drive, turn, clear_in};
+                }
+            }
+        }
+    }
+    return best;
+}
+
+// One think of the manoeuvre a bot holds: its sails, jibs, yards and rudder.
+void steer_break_away(BattleShip& bot, float wind_heading, bool nostalgia) {
+    const YardBrace brace = break_away_yards(bot.model, naval::ship_wind_angle(bot.motion.heading_deg, wind_heading),
+                                             std::max(bot.motion.sail_level_percent, 50.0f), bot.bot_break_drive,
+                                             nostalgia ? bot.bot_break_turn : 0);
+    bot.control.front_yards = std::clamp((brace.front - bot.yards.front) / kBotYardCommandDegrees, -1.0f, 1.0f);
+    bot.control.rear_yards = std::clamp((brace.rear - bot.yards.rear) / kBotYardCommandDegrees, -1.0f, 1.0f);
+    bot.control.sail = naval::SailState::Full;
+    bot.control.rudder = static_cast<float>(bot.bot_break_turn);
+    bot.depower_sails = bot.bot_break_drive <= 0;
+}
+
+// It is free, or no longer minds: the yards go back to the auto-skipper and
+// the jibs are set.
+void end_break_away(BattleShip& bot) {
+    if (!bot.bot_breaking_away) return;
+    bot.bot_breaking_away = false;
+    bot.yards.front_manual = bot.yards.rear_manual = false;
+    bot.depower_sails = false;
+}
+
+// Whether `ships[index]` is foul of a hull, or still too near the one it was
+// foul of: the least water to any other hull.
+float least_water(const std::vector<BattleShip>& ships, std::size_t index) {
+    const BattleShip& bot = ships[index];
+    float least = std::numeric_limits<float>::max();
+    for (std::size_t other = 0; other < ships.size(); ++other) {
+        const BattleShip& ship = ships[other];
+        const float dx = ship.motion.x - bot.motion.x, dz = ship.motion.z - bot.motion.z;
+        const float reach = ship_reach(bot).bow + ship_reach(ship).bow + 2.0f * kBotBrokenAway;
+        if (other == index || dx * dx + dz * dz > reach * reach) continue;
+        least = std::min(least, hull_gap(bot, ship));
+    }
+    return least;
 }
 
 // Whether a bot's side bears on `enemy` (the bot at `motion`, which may be a
@@ -6684,16 +7170,24 @@ std::vector<std::pair<float, float>> formation_offsets(SpawnFormation formation,
                                                        std::mt19937& random) {
     std::vector<std::pair<float, float>> offsets;
     const float n = static_cast<float>(count);
+    // More than ten ships sail in several lines of at most nine, side by side
+    // (25 in one line would be over 3 km long), or in a wider block.
+    const std::size_t lines = count > 10 ? (count + 8) / 9 : 1;
+    const std::size_t per_line = std::max<std::size_t>(1, (count + lines - 1) / lines);
+    const int columns = count > 10 ? static_cast<int>(std::ceil(std::sqrt(n))) : 2;
     for (std::size_t i = 0; i < count; ++i) {
-        const float k = static_cast<float>(i) - (n - 1.0f) / 2.0f;
+        const float k = static_cast<float>(i % per_line) - (static_cast<float>(per_line) - 1.0f) / 2.0f;
+        const float beside = (static_cast<float>(i / per_line) - (static_cast<float>(lines) - 1.0f) / 2.0f) * gap;
         switch (formation) {
-            case SpawnFormation::LineAhead: offsets.push_back({0.0f, -k * gap}); break;
-            case SpawnFormation::LineAbreast: offsets.push_back({k * gap, 0.0f}); break;
-            case SpawnFormation::Echelon: offsets.push_back({k * gap * 0.7071f, -k * gap * 0.7071f}); break;
+            case SpawnFormation::LineAhead: offsets.push_back({beside, -k * gap}); break;
+            case SpawnFormation::LineAbreast: offsets.push_back({k * gap, -beside}); break;
+            case SpawnFormation::Echelon:
+                offsets.push_back({k * gap * 0.7071f + beside * 0.7072f, -k * gap * 0.7071f + beside * 0.7072f});
+                break;
             case SpawnFormation::Block: {
-                const int row = static_cast<int>(i / 2), column = static_cast<int>(i % 2);
-                const int rows = static_cast<int>((count + 1) / 2);
-                offsets.push_back({(column - 0.5f) * gap, -(row - (rows - 1) / 2.0f) * gap});
+                const int row = static_cast<int>(i) / columns, column = static_cast<int>(i) % columns;
+                const int rows = (static_cast<int>(count) + columns - 1) / columns;
+                offsets.push_back({(column - (columns - 1) / 2.0f) * gap, -(row - (rows - 1) / 2.0f) * gap});
                 break;
             }
             case SpawnFormation::Loose: break;
@@ -6702,7 +7196,8 @@ std::vector<std::pair<float, float>> formation_offsets(SpawnFormation formation,
     if (formation == SpawnFormation::Loose) {
         // Scattered inside a circle, never closer than `gap`; a line ahead if
         // the draw keeps failing.
-        const float radius = gap * std::max(1.0f, std::sqrt(n)) * 1.2f;
+        // A big team is drawn tighter, or its last ships start over 1 km from the first.
+        const float radius = gap * std::max(1.0f, std::sqrt(n)) * (count > 10 ? 0.9f : 1.2f);
         std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
         for (int attempt = 0; attempt < 2000 && offsets.size() < count; ++attempt) {
             const float x = unit(random) * radius, z = unit(random) * radius;
@@ -6712,7 +7207,10 @@ std::vector<std::pair<float, float>> formation_offsets(SpawnFormation formation,
             if (clear) offsets.push_back({x, z});
         }
         if (offsets.size() < count) return formation_offsets(SpawnFormation::LineAhead, count, gap, random);
-        float mx = 0.0f, mz = 0.0f;  // centred, like the other formations
+    }
+    if (formation == SpawnFormation::Loose || count > 10) {
+        // The team's middle is its centre: a scatter, or lines of which the last is short.
+        float mx = 0.0f, mz = 0.0f;
         for (const auto& [x, z] : offsets) {
             mx += x / n;
             mz += z / n;
@@ -7298,6 +7796,16 @@ int run_self_test(const Config& config) {
                 fixture_target.model.meshes.size() == 6 &&
                 fixture_target.model.boxes.size() >= 30,
             "De_Ruyter masts (2 jibs, fore/aft yards, spanker) and colliders load");
+    {
+        // What bots keep clear of (ship_reach): the hull, and the bowsprit
+        // past it, read from the spars' colliders.
+        const BattleShip::Reach& reach = ship_reach(fixture_target);
+        LogLine() << "De_Ruyter takes up " << reach.bow << " m ahead of its middle, " << reach.stern << " m astern, "
+                  << reach.beam << " m a side\n";
+        require(reach.bow > reach.stern * 0.8f && reach.bow < fixture_target.model.hull_length &&
+                    reach.stern > 0.3f * fixture_target.model.hull_length && reach.beam > 3.0f && reach.beam < 15.0f,
+                "a ship's reach on the water comes from its hull and spars");
+    }
     {
         // Gunnery trims: the server's dispersion scales and the client gets
         // one slot modifier per gun deck and attribute.
@@ -9325,14 +9833,56 @@ int run_bot_self_test() {
     }
 
     {
-        // A friendly hull stopped 60 m ahead.
+        // A hull 40 m long takes up its bowsprit as well: from the end of it
+        // to a hull lying 60 m off the middle is 60 - 30 - 5 m.
         std::vector<BattleShip> ships{ship_at(1, 0, 0, 0, true), ship_at(1, 0, 60, 90, true)};
-        ships[0].motion.speed_mps = 5.0f;
-        require(bot_collision_cost(ships, 0, 0.0f) > 0.3f && bot_collision_cost(ships, 0, 90.0f) == 0.0f &&
-                    bot_collision_cost(ships, 0, 180.0f) == 0.0f,
-                "a course into a nearby hull costs; one clear of it does not");
+        require(std::fabs(hull_gap(ships[0], ships[1]) - 25.0f) < 0.01f &&
+                    std::fabs(hull_gap(ships[1], ships[0]) - 25.0f) < 0.01f,
+                "the water between two hulls is measured from the bowsprit's end");
+        ships[1].motion.heading_deg = 0.0f;
+        ships[1].motion.z = 0.0f;
+        ships[1].motion.x = 18.0f;
+        require(std::fabs(hull_gap(ships[0], ships[1]) - 8.0f) < 0.01f, "side by side, it is the water between the beams");
+        ships[1].motion.x = 5.0f;
+        require(hull_gap(ships[0], ships[1]) < 0.0f, "hulls in each other have none");
+
+        // A hull stopped 250 m ahead, across the bow.
+        naval::ShipStats handling{};
+        handling.max_speed_mps = 10.0f;
+        handling.turning_speed_deg = 3.0f;
+        handling.rudder_time = 4.0f;
+        BotTraffic traffic;
+        const auto cost = [&](float heading, float within = kBotCollisionSeconds) {
+            bot_traffic(ships, 0, handling, traffic);
+            return bot_collision_cost(traffic, ships[0], heading, within);
+        };
+        ships[0].motion.speed_mps = 8.0f;
+        ships[1].motion.x = 0.0f;
+        ships[1].motion.z = 250.0f;
+        ships[1].motion.heading_deg = 90.0f;
+        require(cost(0.0f) > 1.0f && cost(90.0f) == 0.0f && cost(-90.0f) == 0.0f && cost(180.0f) == 0.0f,
+                "a course into a hull costs, half a minute off; one clear of it does not");
+        require(cost(0.0f, kBotPassingHold) == 0.0f, "the helm may still be held for a broadside that far off");
+        // The course that clears the middle of the hull but not its bowsprit.
+        const float at_bowsprit = std::atan2(28.0f, 250.0f) * 180.0f / 3.14159265f;
+        require(cost(at_bowsprit) > cost(-90.0f) + 0.5f, "a course over a stopped ship's bowsprit costs as one into its side");
+        // It counts the turn: 70 m off, no turn clears the hull any more.
+        ships[1].motion.z = 70.0f;
+        require(cost(90.0f) > 1.0f, "a turn the hull cannot make in time clears nothing");
+        // Alongside, drawing off is free and closing is not.
+        ships[1].motion.x = 14.0f;
+        ships[1].motion.z = 0.0f;
+        ships[1].motion.heading_deg = 0.0f;
+        ships[1].motion.speed_mps = 8.0f;
+        require(cost(-30.0f) < cost(0.0f) && cost(0.0f) < cost(30.0f), "side by side, the headings that open the water cost least");
+        ships[1].motion.speed_mps = 0.0f;
         ships[1].motion.z = 3000.0f;
-        require(bot_collision_cost(ships, 0, 0.0f) == 0.0f, "a distant hull costs nothing");
+        require(cost(0.0f) == 0.0f, "a distant hull costs nothing");
+        // A wreck still stands in the way of a hull.
+        ships[1].motion.x = 0.0f;
+        ships[1].motion.z = 250.0f;
+        ships[1].flooding.sunk = true;
+        require(cost(0.0f) > 0.5f, "a bot sails round a wreck");
     }
 
     {
@@ -9760,27 +10310,28 @@ int run_bot_self_test() {
         {
             std::mt19937 draws(7);
             SpawnLimits limits;
-            bool fair = true, clear = true, inside = true;
-            for (int round = 0; round < 300; ++round) {
+            bool fair = true, clear = true, inside = true, compact = true;
+            for (int round = 0; round < 1200; ++round) {
+                const std::size_t size = std::array<std::size_t, 4>{5, 8, 13, 25}[static_cast<std::size_t>(round / 300)];
                 const float wind = std::uniform_real_distribution<float>(-180.0f, 180.0f)(draws);
-                const auto spots = mirrored_spawns({5, 5}, 60.0f, wind, limits, draws, 100.0f, -50.0f);
+                const auto spots = mirrored_spawns({size, size}, 60.0f, wind, limits, draws, 100.0f, -50.0f);
                 const float wx = std::sin(wind * 3.14159265f / 180.0f), wz = std::cos(wind * 3.14159265f / 180.0f);
                 float upwind[2] = {0.0f, 0.0f}, centre_gap = 0.0f;
                 float centres[2][2] = {{0, 0}, {0, 0}};
                 for (int team = 0; team < 2; ++team) {
                     for (const auto& spot : spots[team]) {
                         upwind[team] += spot.x * wx + spot.z * wz;
-                        centres[team][0] += spot.x / 5.0f;
-                        centres[team][1] += spot.z / 5.0f;
+                        centres[team][0] += spot.x / static_cast<float>(size);
+                        centres[team][1] += spot.z / static_cast<float>(size);
                     }
                 }
                 centre_gap = std::hypot(centres[0][0] - centres[1][0], centres[0][1] - centres[1][1]);
-                for (std::size_t i = 0; i < 5; ++i) {
+                for (std::size_t i = 0; i < size; ++i) {
                     const float a = std::fabs(wrap180(spots[0][i].heading - wind));
                     const float b = std::fabs(wrap180(spots[1][i].heading - wind));
                     fair = fair && std::fabs(a - b) < 0.05f;
                     for (int team = 0; team < 2; ++team) {
-                        for (std::size_t j = i + 1; j < 5; ++j) {
+                        for (std::size_t j = i + 1; j < size; ++j) {
                             clear = clear && std::hypot(spots[team][i].x - spots[team][j].x,
                                                         spots[team][i].z - spots[team][j].z) >= 1.5f * 60.0f - 0.1f;
                         }
@@ -9790,12 +10341,16 @@ int run_bot_self_test() {
                         }
                     }
                 }
-                fair = fair && std::fabs(upwind[0] - upwind[1]) < 0.05f * 5.0f;
+                float reach = 0.0f;  // the farthest ship from its team's centre
+                for (const auto& spot : spots[0]) reach = std::max(reach, std::hypot(spot.x - centres[0][0], spot.z - centres[0][1]));
+                compact = compact && reach <= 5.0f * limits.gap_max * 60.0f;
+                fair = fair && std::fabs(upwind[0] - upwind[1]) < 0.05f * static_cast<float>(size);
                 inside = inside && centre_gap >= limits.distance_min - 1.0f;
             }
             require(fair && clear && inside,
                     "random spawns mirror one layout across the wind: same upwind, same angle to the wind, "
                     "ships clear of each other, the teams at least the host's distance apart");
+            require(compact, "a team of up to 25 starts together, none far behind its own centre");
             std::mt19937 again(7), other(8);
             const auto first = mirrored_spawns({5, 4}, 50.0f, 30.0f, limits, again);
             const auto second = mirrored_spawns({5, 4}, 50.0f, 30.0f, limits, other);
@@ -9984,7 +10539,7 @@ int run_bot_self_test() {
                     kept.max_roll_angle == fresh.max_roll_angle && kept.max_speed_mps == fresh.max_speed_mps &&
                     kept.turning_speed_deg == fresh.turning_speed_deg && kept.acceleration == fresh.acceleration,
                 "a hull's handling worked out into kept storage is the same as worked out afresh");
-        // The collision and spacing costs from a decision's sines are the
+        // The spacing costs from a decision's sines are the
         // costs worked out heading by heading.
         std::mt19937 random(41);
         std::uniform_real_distribution<float> place(-250.0f, 250.0f), angle(-180.0f, 180.0f), speed(-2.0f, 9.0f);
@@ -10002,14 +10557,13 @@ int run_bot_self_test() {
         for (std::size_t index = 0; index < fleet.size(); ++index) {
             for (int degrees = 0; degrees < 360; degrees += 5) {
                 const float heading = static_cast<float>(degrees);
-                const float a = bot_collision_cost(fleet, index, heading), b = bot_collision_cost(fleet, index, heading, &trig);
                 const float c = bot_spacing_cost(fleet, index, heading), d = bot_spacing_cost(fleet, index, heading, &trig);
-                same_costs = same_costs && std::memcmp(&a, &b, sizeof a) == 0 && std::memcmp(&c, &d, sizeof c) == 0;
-                costly += (a > 0.0f ? 1 : 0) + (c > 0.0f ? 1 : 0);
+                same_costs = same_costs && std::memcmp(&c, &d, sizeof c) == 0;
+                costly += c > 0.0f ? 1 : 0;
             }
         }
         require(same_costs && costly > 20,
-                "a bot's collision and spacing costs from its decision's sines are the very same floats");
+                "a bot's spacing costs from its decision's sines are the very same floats");
         std::vector<unsigned char> buffer(200, 9);
         make_universal_ship_hq_update(buffer, 3.5f, second);
         require(buffer == make_universal_ship_hq_update(3.5f, second),
@@ -11316,6 +11870,9 @@ private:
         ship.bot_crew_focus = ship.crew_focus;
         ship.bot_target = -1;
         ship.bot_has_station = false;
+        // Their own hands on the yards, and the jibs set, if the bot was
+        // working free of another hull.
+        end_break_away(ship);
         client.ship = slot;
         client.spectator = false;
         if (static_cast<std::size_t>(slot) < leave_activity_announced.size()) leave_activity_announced[slot] = false;
@@ -13805,6 +14362,7 @@ private:
                 // until that captain reconnects or the grace period expires.
                 bot.control = naval::ShipControl{};
                 bot.bot_mode = kBotModeClose;
+                end_break_away(bot);
                 bot.bot_bracing = bot.bot_escaping = false;
                 bot.yards.front_manual = bot.yards.rear_manual = false;
                 continue;
@@ -13894,8 +14452,9 @@ private:
                 : bot_course(bot, enemy, range, broadside, bot_tuning);
             const bool shore = land_near(terrain, bot, 2.0f * bot_look_ahead(bot) + bot.model.hull_length);
             heading_trig(ships, bot_heading_trig);
+            bot_traffic(ships, index, bot_stats, bot_traffic_near);
             const float heading = best_heading(bot, wrap180(wanted), wind_heading, [&](float candidate) {
-                return bot_collision_cost(ships, index, candidate, &bot_heading_trig) +
+                return bot_collision_cost(bot_traffic_near, bot, candidate) +
                        bot_spacing_cost(ships, index, candidate, &bot_heading_trig) +
                        (shore ? bot_land_cost(terrain, bot, candidate, turning_speed) : 0.0f);
             });
@@ -13907,12 +14466,40 @@ private:
                                             game_time >= bot.bot_escape_until)) {
                 bot.bot_escaping = false;
             }
+            // Against another hull: work free of it first (plan_bot_break_away).
+            const bool foul = bot.touching_for >= kBotTouchSeconds ||
+                (bot.touching_for > 0.0f && std::fabs(bot.motion.speed_mps) < kBotNoWaySpeed);
+            if (bot.bot_breaking_away &&
+                (bot.touching_for <= 0.0f && least_water(ships, index) >= kBotBrokenAway)) {
+                end_break_away(bot);
+            }
+            if ((foul && !bot.bot_breaking_away) || (bot.bot_breaking_away && game_time >= bot.bot_break_until)) {
+                const BreakAway held{bot.bot_break_drive, bot.bot_break_turn, 0.0f};
+                const bool failed = bot.bot_breaking_away && foul && game_time > bot.bot_break_clear_by + kBotBreakLate;
+                const BreakAway way = plan_bot_break_away(ships, index, heading, wind_heading, bot_stats, sailing_tuning,
+                                                          config.nostalgia_sailing, terrain,
+                                                          bot.bot_breaking_away ? &held : nullptr, failed);
+                if (!bot.bot_breaking_away) bot.bot_break_since = game_time;
+                if (!bot.bot_breaking_away || way.drive != held.drive || way.turn != held.turn) {
+                    bot.bot_break_clear_by = game_time + (way.clear_in < kBotBreakLook ? way.clear_in : 2.0f * kBotBreakAgain);
+                }
+                bot.bot_breaking_away = true;
+                bot.bot_break_drive = static_cast<std::int8_t>(way.drive);
+                bot.bot_break_turn = static_cast<std::int8_t>(way.turn);
+                bot.bot_break_until = game_time + kBotBreakAgain;
+                bot.bot_bracing = bot.bot_escaping = false;
+                if (config.bot_trace) {
+                    LogLine() << "Bot foul: scene=" << bot.scene_id << (way.drive > 0 ? " draws ahead" : way.drive < 0 ? " goes astern" : " swings")
+                              << " turn=" << way.turn << " clear in " << way.clear_in << " s, foul for "
+                              << game_time - bot.bot_break_since << " s\n";
+                }
+            }
             const float steer = bot.bot_escaping ? bot.bot_escape_heading : heading;
             float rudder = std::clamp(wrap180(steer - bot.motion.heading_deg) / 25.0f, -1.0f, 1.0f);
             if (bot.grounded && std::fabs(wrap180(steer - bot.motion.heading_deg)) > 2.0f) {
                 rudder = rudder >= 0.0f ? 1.0f : -1.0f;   // the pivot follows the helm's input
             }
-            const bool bracing = config.nostalgia_sailing &&
+            const bool bracing = config.nostalgia_sailing && !bot.bot_breaking_away &&
                 steer_by_yards(bot, steer, wind_heading, rudder, bot.grounded);
             bot.control.sail = bot.bot_falling_back ? naval::SailState::Full : bot_sail_state(bot, enemy, range, runs);
             // Sail trim: heeling hard in the fight, take in a step of sail.
@@ -14005,7 +14592,7 @@ private:
             // stops turning and the rudder is amidships) and holds it until
             // the roll is over (unless land or a hull is ahead).
             const bool may_hold = bot_heading_clear(terrain, bot, bot.motion.heading_deg) &&
-                bot_collision_cost(ships, index, bot.motion.heading_deg) < 0.3f;
+                bot_collision_cost(bot_traffic_near, bot, bot.motion.heading_deg, kBotPassingHold) < 0.3f;
             bool hold_helm = game_time < bot.bot_steady_until;
             const auto fire_from = [&](unsigned char fire, bool battery) {
                 const auto readiness = side_readiness(bot, fire, game_time);
@@ -14095,6 +14682,7 @@ private:
             fire_from(side, true);
             fire_from(std::fabs(relative) < 90.0f ? 0 : 3, false);
             bot.control.rudder = hold_helm && may_hold && !bracing ? 0.0f : rudder;
+            if (bot.bot_breaking_away) steer_break_away(bot, wind_heading, config.nostalgia_sailing);
 
             if (config.bot_trace && game_time >= bot.bot_next_trace) {
                 bot.bot_next_trace = game_time + 5.0f;
@@ -14291,6 +14879,7 @@ private:
     std::vector<ContactEvent> step_contacts;
     naval::ShipStats bot_stats;
     std::vector<HeadingTrig> bot_heading_trig;
+    BotTraffic bot_traffic_near;
     std::vector<unsigned char> step_hq_update, step_message;
     std::vector<const std::vector<unsigned char>*> step_parts;
 
@@ -14540,6 +15129,7 @@ private:
             LogLine() << "Ship contact: hulls touched\n";
         }
         in_contact = touching;
+        note_touching(ships, contacts, step_seconds);
         handle_rams(contacts);
         advance_water(water_time_ms(game_time));
         for (std::size_t index = 0; index < ships.size(); ++index) {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -41,12 +42,72 @@ namespace Promod.Client
         private static LobbySession Joined(Scripted server, Func<double> clock, List<JObject> equipment, List<string> failed)
         {
             var session = new LobbySession(server.Post, clock);
-            session.EquipmentReplied = equipment.Add;
+            session.EquipmentReplied = (reply, asked) => equipment.Add(reply);
             session.Failed = failed.Add;
             session.Join("http://lobby:1", "lobby:1", LobbySession.JoinBody("Ana", 0, "k", null, null, null, null), e => { });
             server.Answer(server.Calls.Count - 1, 200, "{\"ok\":true,\"token\":\"t1\",\"name\":\"Ana\"}");
             session.Tick();   // the first poll, out
             return session;
+        }
+
+        // The slots' careers come once: each call names those held, and the answer without them is filled in.
+        private static void CareersHeld()
+        {
+            double clock = 0;
+            var server = new Scripted();
+            LobbySession session = Joined(server, () => clock, new List<JObject>(), new List<string>());
+            Func<string, string> next = delegate(string answer)   // the answer to the call out, then the next call's "careers"
+            {
+                server.Answer(server.Calls.Count - 1, 200, answer);
+                clock += 10;
+                session.Tick();
+                return server.Last.Body.Value<string>("careers");
+            };
+            Func<string> shown = () => string.Join(" ", ((JArray)session.State["slots"]).Select(row => row["career"] == null ? "-" : row["career"].Value<string>("title")));
+            Check("careers: none held at first", "", server.Last.Body.Value<string>("careers"));
+            Check("careers: held once sent", "g:1", next("{\"phase\":\"active\",\"careers\":\"g:1\",\"slots\":[{\"name\":\"Ana\",\"career\":{\"title\":\"Ensign\"}},{\"name\":\"[BOT] A\",\"career\":{\"title\":\"Cadet\"}}]}"));
+            Check("careers: shown as sent", "Ensign Cadet", shown());
+            for (int i = 0; i < 2; i++)
+            {
+                Check("careers: still held", "g:1", next("{\"phase\":\"active\",\"careers\":\"g:1\",\"slots\":[{\"name\":\"Ana\",\"alive\":false},{\"name\":\"[BOT] A\"}]}"));
+                Check("careers: put back where left out", "Ensign Cadet", shown());
+            }
+            Check("careers: new ones", "g:2", next("{\"phase\":\"active\",\"careers\":\"g:2\",\"slots\":[{\"name\":\"Ana\",\"career\":{\"title\":\"Captain\"}}]}"));
+            Check("careers: the new ones shown", "Captain", shown());
+            Check("careers: one missing, all asked for again", "", next("{\"phase\":\"active\",\"careers\":\"g:2\",\"slots\":[{\"name\":\"Ana\"},{\"name\":\"Bea\"}]}"));
+            Check("careers: a server from before sends them each time", "", next("{\"phase\":\"active\",\"slots\":[{\"name\":\"Ana\",\"career\":{\"title\":\"Ensign\"}}]}"));
+            Check("careers: and they are shown", "Ensign", shown());
+            next("{\"phase\":\"active\",\"careers\":[1],\"slots\":[7,{\"name\":{}},{\"career\":1}]}");
+            Check("careers: nonsense holds nothing", "", server.Last.Body.Value<string>("careers"));
+        }
+
+        // When a slot's card is made again, and who sits a round out.
+        private static void CardsAndSeats()
+        {
+            JObject row = JObject.Parse("{\"slot\":3,\"name\":\"Ana\",\"alive\":true,\"engageLeft\":30.5,\"career\":{\"xp\":5}}");
+            string before = Rules.CardKey(row);
+            row["engageLeft"] = 28.5;
+            Check("cards: the idle countdown makes no new card", before, Rules.CardKey(row));
+            JToken career = row["career"]; row.Remove("career"); row["career"] = career;
+            Check("cards: nor a career put back last", before, Rules.CardKey(row));
+            row["alive"] = false;
+            Check("cards: a sinking does", false, before == Rules.CardKey(row));
+            Check("cards: no row", "", Rules.CardKey(null));
+            Check("sits out", "True False False False", string.Join(" ", new[] { "{\"sitsOut\":true}", "{\"sitsOut\":false}", "{}", "{\"sitsOut\":\"yes\"}" }
+                .Select(text => Rules.SitsOut(JObject.Parse(text)).ToString()).ToArray()));
+            // Eight a side seated for a 5v5, a 25v25 with nobody seated yet, and a server from before 0.1.2.
+            Check("title: the battle's size, not who is seated", "PROMOD 5v5, PROMOD 25v25, PROMOD 5v5", string.Join(", ",
+                new[] { "{\"teamSize\":5,\"teams\":[{\"seated\":8},{\"seated\":8}]}", "{\"teamSize\":25,\"teams\":[{\"seated\":0},{\"seated\":0}]}", "{\"teams\":[{\"seated\":2},{\"seated\":3}]}" }
+                .Select(text => Rules.Title(JObject.Parse(text))).ToArray()));
+            // The scoreboard closes at whichever of the next round's phases the client hears of first.
+            Check("scoreboard: closes for the next round", "draft-bans draft-picks loadout loading active", string.Join(" ",
+                new[] { null, "", "intermission", "waiting", "draft-bans", "draft-picks", "loadout", "loading", "active" }.Where(Rules.NextRoundBegun).ToArray()));
+            string sources = Environment.GetEnvironmentVariable("PROMOD_LOADER_SOURCES");
+            if (!string.IsNullOrEmpty(sources))
+                Check("scoreboard: the panel goes by it", true, System.IO.File.ReadAllText(System.IO.Path.Combine(sources, "PromodPanelView.cs"))
+                    .Contains("if (Phase != lastPhase && Rules.NextRoundBegun(Phase)) resultsWindow.SetActive(false);"));
+            if (!string.IsNullOrEmpty(sources))
+                Check("title: the panel shows it", true, System.IO.File.ReadAllText(System.IO.Path.Combine(sources, "PromodPanelView.cs")).Contains("title.text = Rules.Title(value) + "));
         }
 
         private const string Fitted = "{\"ok\":true,\"equipmentPreset\":\"Surprise\",\"equipment\":{\"values\":{}},\"saved\":{}}";
@@ -94,16 +155,19 @@ namespace Promod.Client
             // Leaving with a fit out and one waiting: the session ends at once, both fits
             // go in order with the old token, each answer is learnt, then the leave.
             var late = new List<JObject>();
+            JObject lastAsked = null;
+            Action<JObject, JObject> learnt = (reply, asked) => { late.Add(reply); lastAsked = asked; };
             clock += 10;
             session.Act("fit", new JObject { ["preset"] = "Surprise", ["wood"] = "oak" });
             int fitOut = server.Calls.Count - 1;
             session.Act("fit", new JObject { ["preset"] = "Cerberus", ["wood"] = "fir" });
             int before = server.Calls.Count;
-            session.End(late.Add);
+            session.End(learnt);
             Check("left at once", null, session.Token);
             Check("nothing sent until the fit out answers", before, server.Calls.Count);
             server.Answer(fitOut, 200, Fitted);
             Check("the fit out is learnt after leaving", 1, late.Count);
+            Check("with the call it answers", "Surprise oak", lastAsked.Value<string>("preset") + " " + lastAsked.Value<string>("wood"));
             Check("the waiting fit goes next, with the old token", "fit Cerberus t1",
                   server.Last.Body.Value<string>("action") + " " + server.Last.Body.Value<string>("preset") + " " + server.Last.Session);
             server.Answer(server.Calls.Count - 1, 403, "{\"ok\":false,\"error\":\"equipment is locked\"}");
@@ -115,7 +179,7 @@ namespace Promod.Client
             session = Joined(server, () => clock, equipment, failed);
             session.Act("perks", new JObject { ["preset"] = "Surprise", ["perks"] = new JArray(3) });
             int perksPoll = server.Calls.Count - 1;
-            session.End(late.Add);
+            session.End(learnt);
             server.Answer(perksPoll, 200, "{\"phase\":\"loadout\"}");
             Check("perks waiting at leave: sent with the old token", "perks t1", server.Last.Body.Value<string>("action") + " " + server.Last.Session);
             server.Answer(server.Calls.Count - 1, 200, Fitted);
@@ -123,7 +187,7 @@ namespace Promod.Client
 
             // Leaving with only a poll out and no fit: the leave goes at once, as before.
             session = Joined(server, () => clock, equipment, failed);
-            session.End(late.Add);
+            session.End(learnt);
             Check("no fit: the leave goes at once", "http://lobby:1/promod/leave t1", server.Last.Url + " " + server.Last.Session);
 
             // Leaving again while the last session's fit is still out: that fit is still
@@ -135,10 +199,10 @@ namespace Promod.Client
             clock += 10;
             session.Tick();
             int firstFit = server.Calls.Count - 1;
-            session.End(late.Add);
+            session.End(learnt);
             session.Join("http://lobby:2", "lobby:2", LobbySession.JoinBody("Ana", 0, "k", null, null, null, null), e => { });
             server.Answer(server.Calls.Count - 1, 200, "{\"ok\":true,\"token\":\"t2\",\"name\":\"Ana\"}");
-            session.End(late.Add);
+            session.End(learnt);
             Check("the second session's leave goes at once", "http://lobby:2/promod/leave t2", server.Last.Url + " " + server.Last.Session);
             int count = late.Count;
             server.Answer(firstFit, 200, Fitted);
@@ -157,7 +221,7 @@ namespace Promod.Client
             pollOut = server.Calls.Count - 1;
             session.Act("fit", new JObject { ["preset"] = "Surprise", ["wood"] = "oak" });
             server.Answer(pollOut, 401, "{\"ok\":false,\"error\":\"no session\"}");
-            session.End(late.Add);
+            session.End(learnt);
             Check("a session the server ended: the leave, no fit", "http://lobby:1/promod/leave t1", server.Last.Url + " " + server.Last.Session);
         }
 
@@ -193,7 +257,7 @@ namespace Promod.Client
             var failed = new List<string>();
             var ended = new List<string>();
             session.StateReplied = states.Add;
-            session.EquipmentReplied = equipment.Add;
+            session.EquipmentReplied = (reply, asked) => equipment.Add(reply);
             session.Failed = failed.Add;
             session.Ended = ended.Add;
             string joinError = "not answered";
@@ -326,6 +390,10 @@ namespace Promod.Client
                   ticket.Host + ":" + ticket.Port + " " + ticket.InstanceId + " " + ticket.CampaignId + " " + ticket.Scene + " "
                   + ticket.Name + " " + ticket.Generation + " " + ticket.CentreX + "," + ticket.CentreZ + " " + ticket.Seq);
             Check("the same battle is not offered again", null, session.PendingBattle());
+            session.Left();
+            JObject leaves = server.Last.Body;
+            Check("leaving says which battle", "left 4", leaves.Value<string>("action") + " " + leaves.Value<int>("seq"));
+            server.Answer(server.Calls.Count - 1, 200, "{\"phase\":\"active\",\"battle\":null}");
 
             // An answer for an older session is dropped; the server ending the session is reported.
             clock += 10;
@@ -426,7 +494,7 @@ namespace Promod.Client
             {
                 var player = new Player { Label = label, Team = team };
                 player.Session = new LobbySession(wire.Post, clock);
-                player.Session.EquipmentReplied = reply => player.Equipment = reply;
+                player.Session.EquipmentReplied = (reply, asked) => player.Equipment = reply;
                 player.Session.Ended = why => player.EndedWhy = why;
                 player.Session.StateReplied = reply => Play(player, reply);
                 string joinError = "no answer";

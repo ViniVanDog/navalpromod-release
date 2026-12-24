@@ -30,8 +30,9 @@ You need:
   carries the lobby, UDP carries the battle. If either is blocked, players
   either can't see the lobby or get stuck loading the battle.
 
-To play with friends on your home network you don't need this guide: the
-game's **Offline / LAN** tab starts a server for you.
+To play with friends on your home network, or over Hamachi, Radmin VPN and
+the like, you don't need this guide: the game's **Offline / LAN** tab starts
+a server for you, with every setting below on the page.
 
 A Windows build exists (`promod-server-<version>-win-x64.zip`, run
 `promod-server.exe` in its `server` folder, nothing to install), but it has
@@ -172,7 +173,8 @@ advice.
 | `allow_preview` | `on` | Offer arenas still marked as preview. Every arena in the current pack is, so leave it on: with `off` the server only accepts finished arenas and won't start with this pack. |
 | `bots` | `off` | `fill`: every drafted hull no captain claims sails with a bot captain (`[BOT] <ship>`, the hull's default fitting), and one seated captain starts a round, whatever the ruleset's minimum per team. A captain whose ship is lost can take over a living bot of their team, and a player who joins during a round can take over a living bot's ship (keeping the teams' players within one of each other). Bots earn no career. How they play is set in the ruleset (`battle.botSkill` and the rest). `off`: every ship is a player's. |
 | `visitors_watch` | `off` | Whether players who aren't sailing in the round may watch it live. Off: only captains whose ship sank, and only their own team. A visitor sees every ship and could tell a team where its enemies are, so turn it on only for casters or friendly servers. |
-| `network_only` | `off` | On: joins only from this computer and private networks (a LAN), never from a public address. The game's own Offline / LAN server turns it on. |
+| `network_only` | `off` | On: joins only from this computer and private networks (a LAN), never from a public address. Hamachi (25.x), Radmin VPN (26.x), Tailscale and ZeroTier's usual addresses count as private. The game's own Offline / LAN server turns it on. |
+| `networks` | empty | With `network_only = on`: more networks that may join, separated by commas, such as `30.0.0.0/8, 203.0.113.7`. For a VPN that gives out other addresses. The number after the slash is 8 to 32. |
 | `ready_up_timeout` | `120` | Under a ready-up ruleset: once both teams are full and at least half the captains are ready, the draft starts after this many seconds even if some never click Ready (0 = wait for everyone; at most 3600). |
 
 Arena names are `<map>@<set>`, for example `santos@coastal`. The current
@@ -235,8 +237,9 @@ A ruleset is a plain text file, `ruleset.json`. The server reads it when it
 starts: edit it in any text editor and restart the server. There is nothing
 to compile, and players install nothing.
 
-**Five ships per team is the maximum**, on every server and in every ruleset.
-`max_players` can go up to 64, but the players beyond the two teams watch.
+**Teams are five ships unless you say otherwise.** A ruleset can set any size
+from 1v1 to 25v25 (see [Bigger and smaller battles](#bigger-and-smaller-battles)).
+`max_players` can go up to 64; the players beyond the two teams watch.
 
 A ruleset holds:
 
@@ -246,23 +249,25 @@ A ruleset holds:
 - **the sailing and battle values:** the sailing model, heel, sail
   handling, leaks, shell flight time, gun spread, the chance of fire and the
   repairs per kit;
-- **values for each battle set**, if you want them: the BR limit, bans,
-  and how many upgrades, books and officer perks a ship takes;
+- **values for each battle set**, if you want them: the size of the teams,
+  the BR limit, bans, the guns ships come with, and how many upgrades, books
+  and officer perks a ship takes;
 - **item values**, if you want them: how strong a book, upgrade or officer
   perk is, for every set or for one.
 
-A ruleset changes **values, never items.** Every Promod server offers the
-same books, upgrades, officer perks, guns, ships and draft order, from the
-rule files in `data/`; a ruleset cannot add or remove any of them. So a
-player's loadout works on every server, and the client's Loadouts (Captain tab) is
-always right.
+A ruleset cannot add items. Every Promod server starts from the same books,
+upgrades, officer perks, guns and ships, from the rule files in `data/`. A
+ruleset can change how strong a book, upgrade or perk is, or turn it off:
+a player who has it in their loadout sails without it on your server, is told
+so, and keeps it for other servers.
 
 The server list shows which ruleset a server runs. A server running a
 shipped ruleset unchanged is marked as official (✓). Change a single value
 and it shows as **modified**, with the changes listed, so players know what
 to expect before they join. Their saved loadouts work there as well (what your
-rules don't allow is left off), but changes they make to a loadout on a
-modified server are not saved to their own.
+rules don't allow is left off). Changes they make to a loadout on a modified
+server are saved on their PC for your server only, and are there again on
+their next visit, as long as they join by the same address.
 
 #### Making your own ruleset
 
@@ -295,7 +300,7 @@ you changed in them into `ruleset.json` instead.
 <!-- rules:ruleset-values -->
 | Value in `ruleset.json` | Allowed | Match | Public | What it does |
 | --- | --- | --- | --- | --- |
-| `format.minPerTeam` | 1–5 | 5 | 1 | Captains each team needs before a round starts. |
+| `format.minPerTeam` | 1–25 | 5 | 1 | Captains each team needs before a round starts, at most the ships of a team (5 unless `teamSize` says otherwise). |
 | `format.readyUp` | `true`, `false` | `true` | `false` | `true`: once both teams are full, the draft waits until every captain presses Ready, or, once at least half have, for `[server] ready_up_timeout` seconds. |
 | `format.roundMinutes` | 1–60 | 15 | 15 | The battle clock at the start of a round, before extensions. |
 | `format.intermission` | 3–300 | 12 | 12 | Seconds of scoreboard between rounds. |
@@ -319,6 +324,7 @@ Optional values; left out, the Promod rules' own value
 <!-- rules:ruleset-optional -->
 | Value in `ruleset.json` | Allowed | Match | Public | What it does |
 | --- | --- | --- | --- | --- |
+| `format.autoGrow` | `true`, `false` | not set | not set | `true`: each round is as big as it takes for everyone connected, from your own team size up to half of `[server] max_players` (at most 25v25), and shrinks back when they leave. See [Bigger and smaller battles](#bigger-and-smaller-battles). Left out: `false`. |
 | `format.banSeconds`, `format.pickSeconds`, `format.claimSeconds` | 5–300 | not set | not set | Seconds for each ban, each pick, and each captain to take their ship. |
 | `format.loadoutSeconds` | 30–900 | not set | not set | Seconds to fit ships before the battle. |
 | `format.hiddenBans` | `true`, `false` | not set | not set | `true`: each team's ban stays hidden until both teams have chosen; a ship both teams banned counts once. Left out: bans are shown as soon as they are chosen. |
@@ -352,14 +358,138 @@ Values for one battle set go under `sets`, by the set's id (`line`,
 
 | Value in `sets.<set>` | Allowed | What it does |
 | --- | --- | --- |
-| `teamCap` | 1–10000 | The team's BR limit (or exact BR, in a set that needs it exactly). The server refuses to start if no team can be drafted under it. |
+| `teamCap` | 1–10000 | The team's BR limit (or exact BR, in a set that needs it exactly). Left out: the set's own, or one that fits your `teamSize`. The server refuses to start if no team can be drafted under it. |
+| `teamSize` | 1–25 | Ships on each team. Left out: 5. See Bigger and smaller battles, below. |
+| `shipsPerRate` | rates 1 to 7, 1–25 each | How many ships of each rate a team drafts, such as `{"1": 2, "2": 2, "3": 4}`. They must add up to `teamSize`, and may name rates the set doesn't have today. |
+| `copiesPerShip` | 1–25 | How many of the same ship one team may bring. Left out: 1, or what the team size needs. |
+| `pickMode` | `"draft"`, `"free"` | `"draft"`: bans, then picks. `"free"`: no bans; everyone picks at once. Left out: `"draft"`. |
+| `brSpread` | 1–10000 | How far below `teamCap` a team may be. A higher number allows weaker teams. |
 | `bansPerTeam` | 0–6 | Bans each team makes before the picks. |
+| `guns` | rates 1 to 7 and `fallback`, each a gun family | The guns ships come with, by rate. See Other guns, below. |
 | `upgradeSlots` | 0–3 | Permanent upgrades each ship of the set takes. |
 | `bookSlots` | 0–5 | Books each ship takes (never more than the ship has). |
 | `perkSlots` | 0–5 | Officer perks each captain takes in the set. |
 
-Item values change how strong a book, upgrade or officer perk is, never
-which ones there are. Name the item by its id and the effect by the game's
+#### Bigger and smaller battles
+
+Battles are 5v5 unless you say otherwise. You can set anything from 1v1 to
+25v25, for each battle set on its own. The bigger the team, the fewer ships
+are left to choose from, so a draft only works up to a point:
+
+| Set | Full draft up to | Picks but no bans up to |
+| --- | --- | --- |
+| Line | 8v8 | 11v11 |
+| Line with 4th rates added | 13v13 | 15v15 |
+| Frigates | 14v14 | |
+| Coastal (it has no bans) | 13v13 | |
+
+These are the sizes where the two teams can still end up with different
+ships. The server lets you go past them, and says in its log when a draft is
+weak. For 25v25, use free pick.
+
+Three examples to copy. Put the `sets` part into your `ruleset.json`, and in
+`server.cfg` set `maps` to maps of that set, such as `maps = santos@line`:
+the sets you don't change stay 5v5.
+
+8v8 Line with the full draft:
+
+```json
+"sets": {
+  "line": {"teamSize": 8, "shipsPerRate": {"1": 2, "2": 2, "3": 4}}
+}
+```
+
+12v12 Line with 4th rates:
+
+```json
+"sets": {
+  "line": {"teamSize": 12, "shipsPerRate": {"1": 2, "2": 2, "3": 4, "4": 4}}
+}
+```
+
+25v25 Line, free pick of any ship:
+
+```json
+"sets": {
+  "line": {"teamSize": 25, "pickMode": "free"}
+}
+```
+
+To let the battles grow with your players, set the size you want on a quiet
+day and turn on `format.autoGrow`:
+
+```json
+"format": {"autoGrow": true}
+```
+
+- **What it does:** before each draft the server counts who is connected and
+  makes room for everyone, up to half of `max_players` and at most 25v25.
+  With `max_players = 50`, 5v5 becomes 6v6 for 11 players and 25v25 for 50.
+  When they leave it shrinks again, but never below your own size.
+- **People who arrive during a round** take a seat when it ends and sail in
+  the next one. A round never changes size once its draft has started.
+- **The rules grow too:** more ships of each rate, a higher Battle Rating
+  limit, and the same ship more than once where the size needs it, even if
+  you set `teamCap`, `brSpread` or `copiesPerShip`. Those count at your own
+  size. Your bans and way of picking stay.
+
+- **Sets of different sizes:** everyone keeps their seat when the rounds go on
+  to a set with smaller teams, but only as many sail as it has ships. The
+  others are told they sit that round out. Those who sat out more often go
+  first the next time, then those who joined first; one of them also takes
+  over at once if a captain leaves during the draft.
+- **Free pick:** everyone picks at the same time and can change ship until
+  the time is up (`format.freePickSeconds`, 60 if left out). A ship that
+  would leave too little Battle Rating for the rest of the team can't be
+  picked. With `shipsPerRate` the rates are fixed; without it, any ship of
+  the set will do.
+- **Turns in a big draft:** in teams of more than five, several captains of
+  a team pick at the same time: two in an 8v8, three in a 12v12, five in a
+  25v25. So the picks of a round never take longer than five turns
+  (`format.pickSeconds` each). Everyone sees how many picks are before them.
+- **Battle Rating:** leave `teamCap` out and the server works out limits that
+  fit the size, as strict as the set's own at 5v5. Teams under five ships have
+  none. If you name a `teamCap` no team fits, the server doesn't start and
+  tells you the lowest and highest Battle Rating a team of that size can have.
+- **The same ship twice:** leave `copiesPerShip` out and a team may bring as
+  many of the same ship as its size and bans need, which is one while there
+  are enough different ones.
+- **Bans:** with 1 or 2 bans a team, only the set's usual ships can be banned.
+  With 3 or more, any of its ships can. If that many bans would leave a team
+  without ships, there are fewer rounds.
+- **To see what your settings come to** without starting the server, run
+  `promod-server -c server.cfg --check`. For each set it prints the team size,
+  the most of the same ship (`copies`), the Battle Rating limits and the bans
+  a team, or what is wrong. The game's **Offline / LAN** page shows the same.
+- **`max_players`** in `server.cfg` must have room for both teams: 50 for
+  25v25. With `bots = fill`, bots sail the ships nobody takes.
+- **Rates you add** take the guns and slots of the set's nearest rate, and
+  can't be banned unless they are bigger than the set's smallest.
+- **Shallow maps:** `sao-luis` takes only 5th to 7th rates.
+- **Players and server need the same side of 0.1.2:** 0.1.1 players can't join
+  a server from 0.1.2 on, nor 0.1.2 players a 0.1.1 server. The game tells
+  them to update.
+
+#### Other guns
+
+Ships come with Medium guns, and with Long guns on the smallest rate of the
+set. `guns` gives any rate other ones:
+
+```json
+"sets": {
+  "line": {"guns": {"1": "navy", "2": "congreve", "fallback": "long"}}
+}
+```
+
+The families are `medium`, `long`, `navy`, `blomefield`, `congreve`,
+`carronade` and `obusier`. Each deck gets the family's biggest gun that fits
+it. A deck that takes none of them gets the `fallback`: Medium guns, unless
+you name others. Rates you leave out keep their guns. Players can still
+switch to carronades, and bots sail with the guns you set.
+
+#### Stronger and weaker items, and items turned off
+
+Item values change how strong a book, upgrade or officer perk is. Name the item by its id and the effect by the game's
 name for it (`SHIP_MAX_SPEED`, `CANNON_RELOAD_TIME`, …; `extracted/items/modules.txt`
 in the game data lists every item's effects), or `*` for all of its
 effects. The factor, 0 to 3, multiplies that effect: 1.5 makes it half
@@ -367,14 +497,22 @@ again as strong, 0 removes it. `items` applies to every set; a set's own
 `items` wins for that set:
 
 ```json
-"items": {"1100": {"SHIP_MAX_SPEED": 1.5}},
-"sets": {"line": {"items": {"1100": {"*": 0.5}}}}
+"items": {"1601": {"SHIP_MAX_SPEED": 1.5}},
+"sets": {"line": {"items": {"1601": {"*": 0.5}}}}
 ```
 
 The server refuses to start if an item has no such effect. Your battle
 server applies the values to every ship; the players' clients show the same
 numbers in their ship screens while they are on your server. At most 200
 item values.
+
+To turn an item off, set `offered` to `false`. In a set, `true` brings it
+back for that set alone:
+
+```json
+"items": {"1601": {"offered": false}},
+"sets": {"coastal": {"items": {"1601": {"offered": true}}}}
+```
 
 Your ruleset always shows as modified, even if you changed nothing: only the
 shipped ones can be official. The server list names the values you changed

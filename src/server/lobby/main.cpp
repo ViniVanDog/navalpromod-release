@@ -219,7 +219,7 @@ private:
 #endif
 };
 
-int run(const fs::path& config_path, long parent_pid) {
+int run(const fs::path& config_path, long parent_pid, bool check) {
     const Parent parent(parent_pid);
     Config config = load_config(config_path);
     config.game_build = use_gamedata(config);
@@ -228,7 +228,7 @@ int run(const fs::path& config_path, long parent_pid) {
     const std::shared_ptr<const Economy> economy = Economy::load();
     PromodOptions options;
     options.catalogue = pack.catalogue;
-    options.directory = config.state;
+    options.directory = check ? config.state / "check" : config.state;  // no careers of its own to touch
     options.host = config.public_ip.empty() ? "127.0.0.1" : config.public_ip;
     options.port = config.port;
     options.hulls = load_hulls(*economy);
@@ -251,6 +251,8 @@ int run(const fs::path& config_path, long parent_pid) {
     options.only_maps = config.maps;
     options.min_per_team = config.min_per_team;
     options.sailing_model = config.sailing_model;
+    options.auto_grow = config.auto_grow;
+    options.max_players = config.max_players;
     options.ready_up = config.ready_up;
     options.ready_up_timeout = config.ready_up_timeout;
     options.economy = economy;
@@ -276,6 +278,20 @@ int run(const fs::path& config_path, long parent_pid) {
     gate.game_build = game_build_valid(config.game_build) ? config.game_build : "";
     gate.steam_ticket_ip = config.steam_ticket_ip;
     gate.network_only = config.network_only;
+    for (const std::string& network : config.networks) gate.networks.push_back(parse_network(network));
+    gate.standard_battles = promod.standard_battles();
+    long long largest = 0;
+    for (const std::string& name : promod.modes) largest = std::max(largest, promod.team_size(name));
+    if (!promod.bots && config.max_players < 2 * promod.most_captains_needed())
+        throw PromodError("[server] max_players " + std::to_string(config.max_players) + " can never fill two teams of " +
+                          std::to_string(promod.most_captains_needed()) + " (format.minPerTeam)");
+    if (check) {
+        std::cout << "CHECK " << promod.outcome().dump() << std::endl;
+        return 0;
+    }
+    if (config.max_players < 2 * largest)
+        log_warning("[server] max_players " + std::to_string(config.max_players) + " is less than the " + std::to_string(2 * largest) +
+                    " captains of this ruleset's largest battle");
     App app(config, promod, gate, pack.client);
     app.admin_token = admin_token(config.state);
     // Before the HTTP servers start: their threads read app.updates (/info),
@@ -332,13 +348,14 @@ int run(const fs::path& config_path, long parent_pid) {
 }
 
 int usage(std::ostream& out, int code) {
-    out << "usage: promod-server [-h] [-c CONFIG] [-v] [--parent PID] [run]\n"
+    out << "usage: promod-server [-h] [-c CONFIG] [-v] [--parent PID] [--check] [run]\n"
            "       promod-server admin [-c CONFIG] [--hours HOURS] {players,kick,ban,unban,bans,version} [who] [reason]\n"
            "       promod-server loadout-pool [--write FILE | --check FILE]\n\n"
            "Run a Promod 5v5 server.\n\n"
            "  -c, --config CONFIG  server.cfg (default: server.cfg)\n"
            "  -v, --verbose        debug logging\n"
-           "  --parent PID         stop when that process ends\n";
+           "  --parent PID         stop when that process ends\n"
+           "  --check              say what the settings come to, or what is wrong with them, and stop\n";
     return code;
 }
 
@@ -378,11 +395,14 @@ int main_utf8(const std::vector<std::string>& args) {
     fs::path config_path = "server.cfg";
     bool verbose = false;
     long parent = 0;
+    bool check = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (arg == "-h" || arg == "--help") return usage(std::cout, 0);
         if (arg == "-v" || arg == "--verbose") {
             verbose = true;
+        } else if (arg == "--check") {
+            check = true;
         } else if ((arg == "-c" || arg == "--config") && i + 1 < args.size()) {
             config_path = fs::u8path(args[++i]);
         } else if (arg == "--parent" && i + 1 < args.size()) {
@@ -402,7 +422,7 @@ int main_utf8(const std::vector<std::string>& args) {
     set_log_level(verbose ? LogLevel::Debug : LogLevel::Info);
     try {
         first_config(config_path);
-        return run(config_path, parent);
+        return run(config_path, parent, check);
     } catch (const std::exception& error) {
         log_error(error.what());
         return 1;

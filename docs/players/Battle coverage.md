@@ -24,6 +24,7 @@ and the numbers a host can change are in [Game rules](Game%20rules.md).
 | Fittings | Guns, upgrades, books and officer perks chosen in the loadout act in battle. |
 | End of battle | Striking the colours, sinking, the round's result, the scoreboard, kills, assists and XP. |
 | Players | Team and all chat (Enter opens it and sends, Tab changes between the two, Esc closes), reconnecting to your ship, watching after your ship is lost, [demos](Demos.md): every battle recorded, to watch again. |
+| Bots | Optional: if the host turns them on, they sail the ships nobody takes. |
 
 ## Not built yet
 
@@ -35,8 +36,8 @@ left out of the loadout for that reason.
 
 ## Left out on purpose
 
-- **No ship AI.** Every ship is a player's, by design: a ship whose captain
-  disconnects keeps its last helm and sails until the captain comes back.
+- **Nobody takes the helm for you.** The ship of a captain who disconnects
+  keeps its last helm and sails until the captain comes back.
 - **Rams don't hole.** Only the bowsprit breaks; the game's ram holes and
   ram damage are not used.
 - **No port battles.** The arenas have no forts, towers or capture zones.

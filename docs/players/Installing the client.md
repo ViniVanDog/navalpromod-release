@@ -172,8 +172,8 @@ and draft**, **Guns**, **Battle**, **Bots**, **Item strength** and
 
 What each setting does is in [Rulesets](../hosts/Hosting%20a%20server.md#rulesets).
 If the server doesn't start, the page says why. Loadouts you
-change in a game with changed rules are saved for your own games only. Friends need Promod 0.1.2 or
-newer to join.
+change in a game with changed rules are saved for your own games only. Friends need the
+same version of Promod as you to join.
 
 ## Settings
 

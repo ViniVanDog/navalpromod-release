@@ -476,9 +476,9 @@ day and turn on `format.autoGrow`:
 - **Rates you add** take the guns and slots of the set's nearest rate, and
   can't be banned unless they are bigger than the set's smallest.
 - **Shallow maps:** `sao-luis` takes only 5th to 7th rates.
-- **Players and server need the same side of 0.1.2:** 0.1.1 players can't join
-  a server from 0.1.2 on, nor 0.1.2 players a 0.1.1 server. The game tells
-  them to update.
+- **Players and server need the same version:** 0.1.3 players can't join an
+  older server, nor older players a 0.1.3 server. The game tells them to
+  update.
 
 #### Other guns
 

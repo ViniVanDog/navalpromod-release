@@ -6,7 +6,7 @@ over HTTP, as two players would play it:
   (santos@frigates) has bans, so both ban rounds are covered;
 - Bea takes team 1 and acts at once whenever it is her turn;
 - both ready up and join the battle with the headless battle client
-  (tools/battle_probe), each from the address she joined the lobby from:
+  (native/bin/battle-probe), each from the address she joined the lobby from:
   both spawn; Leave stays closed while Ana's ship fights; Bea strikes her
   colours and Leave opens for her; a second connection under Ana's name,
   from an address that never joined, is refused;
@@ -44,18 +44,18 @@ sys.path.insert(0, str(SERVER / 'tools'))
 
 from lobby_process import Lobby  # noqa: E402
 
-PROTOCOL = 4
+PROTOCOL = 5
 RULES = json.loads((SERVER / 'data' / 'draft_rules.json').read_text(encoding='utf-8'))
 SECONDS = RULES['phaseSeconds']
 INTERMISSION = 3
 ROUND_MINUTES = 1
-PROBE = SERVER / 'tools/battle_probe/bin/battle-probe'
+PROBE = SERVER / 'native/bin/battle-probe'
 SLACK = 5  # seconds a phase may run past its configured time (polls, ticks, listener start)
 
 
 # Sailing and battle values unlike the shipped ones, for run() to find in the
 # battle server's command line (flag -> value as the lobby prints it).
-ROUND_RULES = dict(sailing=dict(heelScale=0.6, sailRateScale=1.3),
+ROUND_RULES = dict(voteSeconds=60, sailing=dict(heelScale=0.6, sailRateScale=1.3),
                    battle=dict(floodingScale=0.25, leakRepairScale=2.2, leakRepairStopped=4, cannonFlightScale=1.4, cannonDispersionScale=0.7,
                                fireChanceScale=0.3, repairUses=2))
 ROUND_FLAGS = {'--nostalgia-heel-scale': '0.6', '--nostalgia-sail-rate-scale': '1.3', '--flooding-scale': '0.25',
@@ -71,7 +71,7 @@ def test_ruleset(folder: Path, ruleset_id='e2e', base='public', sailing=None, ba
     root = folder / 'rulesets'
     document = json.loads((SERVER / 'rulesets' / base / 'ruleset.json').read_text(encoding='utf-8'))
     document['label'] = 'E2E'
-    document['format'].update(dict(intermission=INTERMISSION, roundMinutes=ROUND_MINUTES), **format_)
+    document['format'].update(dict(intermission=INTERMISSION, voteSeconds=0, roundMinutes=ROUND_MINUTES), **format_)
     document['sailing'].update(sailing or {})
     document['battle'].update(battle or {})
     (root / ruleset_id).mkdir(parents=True, exist_ok=True)
@@ -188,7 +188,7 @@ def own_slot_alive(state):
 
 
 class Battle:
-    """The captains' battle clients (tools/battle_probe), one log each."""
+    """The captains' battle clients, one log each."""
 
     def __init__(self, folder):
         self.folder, self.probes, self.logs, self.bea_lost = folder, {}, {}, False
@@ -306,7 +306,7 @@ def run(lobby, folder):
     bea = Captain(lobby, 'Bea', '127.0.0.3', 1, acts=True)
     seen, current, entered = [], None, time.monotonic()
     started = time.monotonic()
-    battle, result = Battle(folder), None
+    battle, result, voted = Battle(folder), None, None
     while True:
         now = time.monotonic()
         if now - started > 600:
@@ -352,7 +352,18 @@ def run(lobby, folder):
             battle.bea_lost = True
         if phase == 'intermission' and result is None:
             result = states[0].get('roundResult')
+        # Both vote for the set just sailed, which the rotation would not pick next. The
+        # vote may take a minute: it must end early (budget), with everyone's vote in.
+        vote = states[0].get('vote') if phase == 'intermission' else None
+        if vote and not voted:
+            if (vote['on'], [choice['set'] for choice in vote['choices']][1:]) != ('set', [states[0]['mode']]):
+                raise Failure(f'the vote should offer both sets, the rotation\'s next first: {vote}')
+            voted = vote['choices'][1]
+            for captain in (ana, bea):
+                captain.expect_ok(captain.call('vote', set=voted['set']), 'vote')
         time.sleep(0.25)
+    if not voted or states[0]['mode'] != voted['set']:
+        raise Failure(f"both voted for {voted and voted['set']}, but {states[0]['mode']} is next")
     battle.stop()
     # One captain per team claims his hull with his pick, so no claims phase.
     for wanted in ('draft-bans', 'draft-picks', 'fitting', 'active', 'intermission'):
@@ -474,7 +485,7 @@ def main():
     if not listener.exists():
         raise SystemExit(f'{listener} is missing: run native/build.sh')
     if not PROBE.exists():
-        raise SystemExit(f'{PROBE} is missing: run tools/battle_probe/build.sh')
+        raise SystemExit(f'{PROBE} is missing: this test needs the headless battle client')
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         cfg = config(folder, port, listener, maps='santos@coastal' if args.soak else 'santos@frigates, santos@coastal',

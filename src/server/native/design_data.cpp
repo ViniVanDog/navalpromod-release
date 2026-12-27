@@ -789,7 +789,7 @@ bool load_ship_model(
             std::size_t index = 0;
             CannonLocator cannon{};
             parsed = static_cast<bool>(fields >> deck >> index >> cannon.x >> cannon.y >>
-                                       cannon.z) &&
+                                       cannon.z >> cannon.qx >> cannon.qy >> cannon.qz >> cannon.qw) &&
                 deck < layout.decks.size() && index == layout.decks[deck].cannons.size();
             if (parsed) {
                 layout.decks[deck].cannons.push_back(cannon);
@@ -930,6 +930,73 @@ std::vector<std::string> spawnable_presets(
     }
     std::sort(presets.begin(), presets.end());
     return presets;
+}
+
+double Muzzles::altitude(const std::string& visual, std::size_t deck, const DeckLayoutDeck& layout, const std::string& cannon) const {
+    double highest = 0.0;
+    std::string models;
+    if (const auto at = decks.find({visual, deck}); at != decks.end()) {
+        highest = at->second.altitude;
+        models = at->second.models;
+    } else {
+        for (const auto& gun : layout.cannons) highest = std::max<double>(highest, gun.y);
+    }
+    for (std::size_t n = 0; n < layout.cannons.size() && n < models.size(); ++n) {
+        const auto model = guns.find({models[n], cannon});
+        if (model == guns.end()) continue;
+        // The model's muzzle, turned with the gun's locator: only its height.
+        const auto& gun = layout.cannons[n];
+        const auto& [x, y, z] = model->second;
+        const double up = 2.0 * (gun.qx * gun.qy + gun.qw * gun.qz) * x + (1.0 - 2.0 * (gun.qx * gun.qx + gun.qz * gun.qz)) * y +
+                          2.0 * (gun.qy * gun.qz - gun.qw * gun.qx) * z;
+        highest = std::max(highest, gun.y + up);
+    }
+    return highest;
+}
+
+std::shared_ptr<const Muzzles> load_muzzles(const std::string& combat_dir, std::string& error) {
+    static std::mutex mutex;
+    static std::map<std::string, std::shared_ptr<const Muzzles>> read;
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (const auto at = read.find(combat_dir); at != read.end()) return at->second;
+    const std::string path = combat_dir + "/muzzles.txt";
+    std::ifstream file(path);
+    if (!file) {
+        error = "cannot open " + path + " (tools/extract/extract_muzzles.py)";
+        return nullptr;
+    }
+    auto muzzles = std::make_shared<Muzzles>();
+    std::string line;
+    for (int number = 1; std::getline(file, line); ++number) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::istringstream fields(line);
+        std::string record;
+        if (!(fields >> record)) continue;
+        bool parsed = false;
+        if (record == "deck") {
+            std::string visual;
+            std::size_t deck = 0;
+            Muzzles::Deck value;
+            parsed = static_cast<bool>(fields >> visual >> deck >> value.altitude >> value.models);
+            if (parsed) muzzles->decks[{visual, deck}] = std::move(value);
+        } else if (record == "gun") {
+            char model = 0;
+            std::array<float, 3> at{};
+            std::string cannon;
+            parsed = static_cast<bool>(fields >> model >> at[0] >> at[1] >> at[2] >> std::ws) && std::getline(fields, cannon) && !cannon.empty();
+            if (parsed) muzzles->guns[{model, cannon}] = at;
+        }
+        if (!parsed) {
+            error = path + ":" + std::to_string(number) + ": bad record '" + line + "'";
+            return nullptr;
+        }
+    }
+    if (muzzles->decks.empty() || muzzles->guns.empty()) {
+        error = path + ": no decks or no guns";
+        return nullptr;
+    }
+    read[combat_dir] = muzzles;
+    return muzzles;
 }
 
 }  // namespace naval

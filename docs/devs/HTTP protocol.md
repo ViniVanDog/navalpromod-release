@@ -25,8 +25,9 @@ from `errorArgs`, and `error` when it doesn't know the id. The ids are the
 has its text in `src/client/loader/lang/`. A left-off item
 (`loadout.leftOff`, below) has `reasonId` and `reasonArgs` the same way, and so does a failed round in `state` (`error` with `errorId` and `errorArgs`).
 
-The protocol number is `kProtocol = 3` (`lobby/auth.h`; 1 before rulesets
-and game-build checks, 2 before per-server keys, below). A client with another number is refused at join with
+The protocol number is `kProtocol = 5` (`lobby/auth.h`; 1 before rulesets
+and game-build checks, 2 before per-server keys, below, 3 up to 0.1.1, 4 in
+0.1.2, 5 from 0.1.3 on, whose helm messages report where the guns point). A client with another number is refused at join with
 `code: protocol`; the browser greys out servers whose `/promod/info` reports
 another number.
 
@@ -42,7 +43,7 @@ browser greys the server out. Either side unknown (`""`): no check.
 Public, no session. The browser's ping and the master's reachability check.
 
 ```json
-{"protocol": 4, "version": "0.1.2", "name": "My Promod server", "motd": "",
+{"protocol": 5, "version": "0.1.3", "name": "My Promod server", "motd": "",
  "region": "BR", "port": 27960, "players": 3, "maxPlayers": 16, "seated": [2, 1],
  "password": false, "verifiedSteam": false, "minPerTeam": 5, "teamSize": 5,
  "roundMinutes": 15.0, "readyUp": true,
@@ -75,6 +76,9 @@ Public, no session. The browser's ping and the master's reachability check.
   instead, see `src/tools/sign_release.py`). The per-server client key
   still comes from the plain address, so the switch keeps the player's
   identity.
+- `demoKey`: the short form of the key the server signs demos with
+  ([Demos as evidence](../hosts/Demos%20as%20evidence.md)): the first 16 hex digits
+  of the SHA-256 of its modulus, in fours. Absent when it can't sign.
 - `updateAvailable`: only when the server's master announced a newer Promod
   release than the server runs (and `[update] auto` is not `off`); the
   browser marks the server "outdated".
@@ -82,15 +86,15 @@ Public, no session. The browser's ping and the master's reachability check.
 ## `POST /promod/join`
 
 ```json
-{"protocol": 4, "name": "Nickname", "flag": 0, "key": "<16-64 chars [A-Za-z0-9_-]>",
+{"protocol": 5, "name": "Nickname", "flag": 0, "key": "<16-64 chars [A-Za-z0-9_-]>",
  "gameBuild": "<sha256>", "password": "", "steamId": "7656…", "steamTicket": "<hex>",
  "profile": {"perShip": true,
              "fittings": {"<preset>": {"wood": "<build>", "cannons": […], "modules": […], "books": […], "perks": […]}},
              "sets": {"<battle set>": {"perks": [<perk id>, …], "books": [<book id>, …]}}}}
 ```
 
-- `protocol`: 4 from 0.1.2 on. Any other gets `code: protocol`
-  (`errorId: other_protocol`), so 0.1.1 and 0.1.2 don't play together.
+- `protocol`: 5 from 0.1.3 on. Any other gets `code: protocol`
+  (`errorId: other_protocol`), so 0.1.2 and 0.1.3 don't play together.
 - `gameBuild`: optional; the client's game build (above).
 - `battleSizes`: `true` from 0.1.2 on: this client shows teams of any size,
   the same ship twice and free pick. Without it, a server whose ruleset uses
@@ -151,7 +155,7 @@ Reply:
 
 ```json
 {"ok": true, "token": "<session>", "name": "Nickname", "flag": 0,
- "account": "key:…", "protocol": 4, "arenaPack": "<sha256>", "info": { …/promod/info… }}
+ "account": "key:…", "protocol": 5, "arenaPack": "<sha256>", "info": { …/promod/info… }}
 ```
 
 ## `POST /promod/call`
@@ -176,6 +180,71 @@ means `state`. The client polls `state` every 0.75–2 s; a session silent for
 | `take` | `slot` | take over a living bot's ship of your own team, once your own ship is lost; or, with no ship this round (joined after it began), a living bot's ship of either team, with your own fitting of that hull, as long as the teams' players stay within one of each other; shares `watch`'s pace |
 | `left` | | the client left the battle scene |
 | `concede` | `vote` true/false | your team's captains vote to strike |
+| `vote` | `set`, or `map` (id), as in the state's `vote.choices` | after a round, while the state has a `vote`: your vote, or your new one; seated captains only |
+
+Any call may carry the seal of the demo the client is making, which the lobby
+passes to the others ([Demos as evidence](../hosts/Demos%20as%20evidence.md)):
+
+```json
+{"demo": {"generation": "<the round's>", "id": "<16 hex, which file>", "from": 9, "n": 12,
+          "seal": "<64 hex>", "blocks": ["<64 hex>", "<64 hex>", "<64 hex>"]}}
+```
+
+`n` is the number of blocks the seal covers, `blocks` the SHA-256 of each one
+after `from`, a number told and answered before (at most 512 in a call). With
+`from` 0 there is also `start`, the seal before any block, whose first 16 digits
+are the `id`. A seal is the SHA-256 of the last seal and the block's own SHA-256,
+both as hex text, so the server sees whether it continues what it was told of
+that file and takes it only then. `"last": true` says that the file is whole: no
+more of it is taken.
+
+The signed text of the answer (`demoSeals`) also holds `rules` (`id`, `label`,
+`hash`, `values`, the `set` being played and the scaled `items`) and `ship`, the
+caller's own: its `slot` and its `line` as the battle server got it.
+
+`luck` settles where the round's shots fall in their spread before the first is
+fired: `{"commit": "<64 hex>"}`, and once the round is over also `"secret"`,
+which was drawn for it when it began. `commit` is the SHA-256 of `NAPromod luck 1`, a
+line feed, `battle`, a line feed and the secret. `luckBefore` is the same of the
+round before, once it was played to its end: `battle`, `commit` and `secret`,
+for who left it early. How a ball is drawn from the secret is in
+`native/common/shot_luck.h`. A server without `luck` is an older one.
+
+Only who sailed or watched this round is heard, until the next one begins. A
+file is closed once its captain tells of another, and no new file is taken once
+the battle is over. A seal that is not taken gets no answer. Otherwise the next
+state reply has `demoSeals`:
+
+```json
+{"text": "<JSON>", "signature": "<base64>", "key": "<base64>"}
+```
+
+`text` holds `battle`, `server`, `map`, `date`, `at` (ms since the battle began)
+and `seals`, everyone's latest, the caller's own first:
+
+```json
+{"name": "Ana", "who": 1, "id": "…", "n": 12, "seal": "…", "at": 61200, "file": 1,
+ "marks": [[1, 5100], [4, 21000], [12, 61200]], "last": true}
+```
+
+`who` numbers the round's captains, since a name can change hands; `file` says
+how manieth demo of theirs this is, and from the second on `since` when the one
+before was last told of. `marks`, only in one's own, are all the `n` told and when. The
+server's own demo has `"server": true` in place of `name`. The signature is
+RSA (PKCS#1 v1.5, SHA-256, exponent 65537) of `NAPromod demo seals 1`, a line
+feed and `text`; `key` is the modulus. Both are empty when the server can't sign.
+The client sends a seal about every 15 s and the last one when the battle is left,
+keeps each answer in its demo and puts the last at the file's end
+(`src/client/loader/DemoProof.cs`).
+
+After a round's results come two votes, first on the next set, then on one of its
+maps. While one runs, the state has `vote: {on, choices, voted, voters, canVote}`:
+`on` is `set` (choices: `{set, setLabel, rates, votes, yours}`) or `map` (up to twelve:
+`{set, setLabel, map, name, why, votes, yours}`). The most votes win and a tie goes to
+the one listed first; with no votes the rotation decides. `phaseSecondsLeft` is the
+time left to vote. `why` is `favourite`, `random` or empty: the server keeps, per set
+and arena, the votes and the votes cast when it was offered. A set or a map that is
+the only one is not voted on.
 
 The equipment replies (`equipment`, `fit`, `perks`) carry `equipment`,
 `equipmentPreset`, `equipmentLocked`, `perks` and `loadout: {set,
@@ -283,6 +352,20 @@ The arena pack zip, only under its own sha256 (from `info.arenaPack`); any
 other name is 404. `Cache-Control: immutable`. The client keeps it in
 `NAPromod/cache/<sha256>.zip` and checks the hash. Format: [Arena packs](Arena%20packs.md).
 
+## `POST /promod/land`
+
+Header `X-Promod-Session`. Sends arena land from the player's own game to a
+server that lacks it ([Arena packs](Arena%20packs.md)). The join reply lists
+what is missing as `landWanted` (piece numbers); without the field nothing is.
+
+```json
+{"pieces": [{"id": 3, "heights": "<base64, one byte a pixel, rows from the north>"}]}
+```
+
+Reply: `{"ok": true, "taken": 1, "landWanted": [4, 5]}`. A piece whose size
+or hash is not the pack's is not taken. A request holds 64 KB, about 40,000
+heights; the client sends one request at a time and no piece twice.
+
 ## Limits
 
 Each IP address (an IPv6 /64 counts as one address) has a request rate limit, a cap on requests in flight and a
@@ -296,3 +379,12 @@ server answers 429 `slow`.
 
 The server does not read `X-Forwarded-For`: behind a proxy or a tunnel every
 player has the proxy's address (see Hosting a server).
+
+The client trusts no server either. What it reads of an answer must be of
+the kind this page gives (`LobbyShape.cs` and `ServerInfo.cs` in
+`src/client/loader/`): a part that isn't is left out, text is cut at 300
+characters (200 in `/promod/info`) and a list at 256 items. It waits for a
+whole JSON answer, however slowly it comes, 12 seconds past the call's own
+time limit (8 seconds, 30 for a join), and for an arena pack 15 minutes. A
+new field the screens read needs its place in `LobbyShape.cs`:
+`ShapeTests.cs` in `src/client/tests/` fails while it is missing.

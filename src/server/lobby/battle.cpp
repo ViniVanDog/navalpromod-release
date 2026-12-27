@@ -377,6 +377,10 @@ std::string roster_text(const std::vector<RosterEntry>& entries, const RosterHea
         if (!secret(*head.campaign)) throw PromodError("invalid campaign secret");
         text += "#campaign " + *head.campaign + "\n";
     }
+    if (!head.luck.empty()) {
+        if (head.luck.size() != 64 || !secret(head.luck)) throw PromodError("invalid shot luck");
+        text += "#luck " + head.luck + "\n";
+    }
     for (const auto& [slot, address] : head.addresses) {
         bool ok = slot >= 0 && slot < static_cast<long long>(entries.size()) && address.size() >= 2 && address.size() <= 45;
         for (char c : address) ok = ok && (std::isxdigit(static_cast<unsigned char>(c)) || c == '.' || c == ':');

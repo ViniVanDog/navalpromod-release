@@ -33,8 +33,30 @@
   fire, repairs, surrender, results. The listener writes a result file
   stamped with the round's generation; a stale result is ignored.
 - The battle server rolls every shot's spread and flies every ball; a
-  client only sends its aim, and the server checks that too: an aim no
-  honest client could have is corrected before the shot is fired.
+  client only sends its aim, and the server checks that too. Every helm
+  message says which side is being turned, its angle and height, and where the
+  captain looks (the client's `GunAim`, `AimReport`; the stock game reports only
+  the mortars), and one more goes out just before a shot or when the full
+  broadside keys are pressed. The server moves the guns itself (`CaptainGuns`,
+  `captain_guns.h`): only toward the look and at the guns' own speed. Every shot
+  leaves from there: its angle, and its range from the guns' height with the
+  game's own arithmetic (`zone_distance_at`, muzzle heights from
+  `extracted/combat/muzzles.txt`). What the shot itself asks for is corrected to
+  that, and a client that reports nothing fires level and straight out. How
+  settled the guns are is kept by the server too (`GunSpread`). `Eyesight` holds
+  the look against the picture drawn, and a demo keeps both (`demo_check.py`).
+  Single shots keep to the hull's `SHIP_SINGLE_SHOT_COOLDOWN` (1 s).
+- What other players are not sent: a ship's upgrades, books and officer perks,
+  its repair kits left, crew focus and crew effects, its leaks and the water in its hull, its
+  guns' reload and ammunition, and the path of each ball it fires (their game
+  draws the broadside from the shot itself). Hit points raised by upgrades go
+  out on the plain hull's scale, so the bars are right and the bonus isn't
+  shown, and masts as one share of them all, as the game shows them, not which
+  section is about to fall. Sails go out as they are set, never as ordered.
+  Still sent, as one total with no item named: armour thickness, wood,
+  and the guns' penetration and spread; other clients draw bounces and
+  broadsides from them (`shown_modifiers`, `local_battle.cpp`). Spectators
+  aboard get the same, plus the water gauge and the balls' paths.
 - A hull no captain claims is left out unless `[server] bots = fill` seats a
   bot captain in it (below); a captain's uncontrolled ship keeps its helm.
 - State in `state/`: careers, settled rounds and rotation (SQLite), plus
@@ -158,7 +180,7 @@ Four numbers, each checked where it matters:
 - **Protocol** (`kProtocol`, `Version.Protocol`): the HTTP join and lobby
   shape. Bumped when a client and server of different versions would
   misunderstand each other.
-- **Release version** (`0.1.2`, `/promod/info` `version`): what hosts and
+- **Release version** (`0.1.3`, `/promod/info` `version`): what hosts and
   players download. Shown, not checked; updates (below) compare it.
 - **Ruleset hash**: which rules a server plays (above).
 
@@ -221,6 +243,8 @@ runs that the project's key did not sign.
     id; 90000 + nation, an older code for its national flag, still works), and
     Promod's own for Portugal, 20000 up (`OwnFlags.cs`: the designs in
     `art/flags` painted onto the plain flag of the player's game);
+  - `BattleDispatcher.Deliver`, `RakNetClientConnectionManager.SendData` and
+    `Connect`, `ClientShipInput.UpdateInput`: demos (`DemoHooks.cs`, below);
   - the two battle HUD `Update`s: the panel owns the mouse while open (F8; Esc once the captain's ship is out of the fight: `GameMenu` re-registers a GUIManager final escape handler every frame, since the game clears them at each scene change).
 - `loader/` (`Promod.Client.dll`, net35, uses the game's own BestHTTP,
   Newtonsoft, Ionic.Zip, Steamworks.NET) holds the menu:
@@ -243,6 +267,45 @@ runs that the project's key did not sign.
   - `Tls`, `PublicCertificate`: servers' TLS ports by pinned key; the project's master by its public certificate, checked up to Let's Encrypt's two roots (`public_roots.pem`) with the BouncyCastle inside the game's BestHTTP;
   - `PromodPanel`, `PromodPanelView`: the lobby. `PromodTeamPick` is its first page (the two sides, with our own pictures from `art/`); a ship is fitted with the Captain tab's parts: `PromodShipCard` and `FittingSlots` (modules, books, perks), and `GunPick` (the battery, with a picture of each deck's gun);
   - `ItemRules`, `ItemFixes`: the lobby's changes to the game's item list (S/M/L upgrades and Elite guns merged, NOSTALGIA's modules and books restored from the same `nostalgia_items.tsv`), made once, before the browser opens; `server/tools/item_audit.py` holds both sides together;
+  - demos ([for players](../players/Demos.md)). `DemoRecorder` copies every battle
+    message in and out, with its time, and `DemoView` the view of every frame:
+    camera, zoom, aim, helm, firing arc, spread, target (`DemoLook`).
+    `DemoTape` packs and writes them on a thread of its own; a fault there ends
+    the recording, never the battle. `DemoPlayer` enters a battle that connects
+    nowhere, gives the recorded messages to the game's own dispatcher when their
+    time comes and draws between two recorded views, in place of the game's input
+    step; `DemoCamera` has the other two cameras. `DemoFile` is the format: a
+    JSON header (`DemoHeader`: no address, token, password, Steam ID or key), the
+    arena pack, then deflated blocks with checksums, so a file cut short plays up
+    to its last whole block. `DemoStore` keeps the folder and its limits,
+    `DemoShelf` reads the list, `DriverDemos`, `PromodBrowserDemos` and `DemoBar`
+    are the page and the bar. A demo is somebody else's file: sizes are limited,
+    only the battle's message handlers are fed, texts are shown plain, and only
+    the same build of the game plays it. Demos also settle disputes
+    ([for hosts](../hosts/Demos%20as%20evidence.md)): `DemoWriter` keeps a seal of
+    the file so far, `DemoNotary` tells it to the lobby (`lobby/demos.h`), and
+    everyone's come back into the demo, signed with the server's key
+    (`lobby/demo_key.h`; RSA, checked by `UpdateChecks`' plain code). The answer to
+    the last one goes at the end of the file (`DemoProof`), and `DemoShelf` checks
+    kept demos against it. `DemoFeed` holds a demo to 64 MB waiting and a tenth
+    of a second a frame. With `[demos] record` the battle server
+    writes a demo of its own (`native/battle_demo.h`): each message once, with
+    whom it went to, and every message received. `tools/demo_check.py` (on
+    `demo_file.py`, which reads and writes the format) compares
+    them and takes one player's side out of the server's, which plays without a view
+    but with the arc of fire from the player's own helm messages (`DemoAim`).
+    The signed answers also name the round's rules and the caller's own ship (its
+    roster line). `tools/fair_play.py` holds the demo against them
+    (`demo_battle.py` reads the battle out of it), with the battle server as the
+    judge (`battle_judge.py`, `native/ship_judge.h`): `--describe-ships` prints what each ship of a
+    roster can do, `--check-shots` where in its spread each ball left and where it
+    flew. A change to damage, reload, flight or sailing has to go into those two
+    as well, or honest servers look like liars. Where a ball falls in its spread
+    is drawn from a secret of the round (`native/common/shot_luck.h`): the lobby
+    makes it, signs a commitment to it into the demos and shows it when the round
+    is over (`Demos::over`). The battle server gets only a key made from it, in
+    the roster's `#luck` line. A change to the order or number
+    of the draws has to go into `fair_play.py`'s `Luck` as well;
   - `Arenas`: downloads the arena pack and installs it as the battle terrain;
   - `Updater`, `UpdateChecks`: the release notice and the optional updater (above);
   - `SteamIdentity`: a Steam ticket for the join, when Steam runs;

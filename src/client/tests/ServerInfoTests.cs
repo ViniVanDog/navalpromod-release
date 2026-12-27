@@ -56,7 +56,7 @@ namespace Promod.Client
         private static void ServerInfoAndRules()
         {
             string build = new string('a', 64);
-            JObject official = JObject.Parse(@"{""protocol"": 4, ""name"": ""Pub"", ""players"": 3, ""maxPlayers"": 16,
+            JObject official = JObject.Parse(@"{""protocol"": 5, ""name"": ""Pub"", ""players"": 3, ""maxPlayers"": 16,
                 ""password"": false, ""verifiedSteam"": true, ""readyUp"": true, ""roundMinutes"": 15.0, ""seated"": [2, 1],
                 ""gameBuild"": """ + build + @""", ""unknown"": ""dropped"",
                 ""ruleset"": {""id"": ""match"", ""label"": ""Match 5v5"", ""hash"": ""h"", ""modified"": false, ""changed"": []}}");

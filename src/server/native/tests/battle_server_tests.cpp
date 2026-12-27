@@ -232,7 +232,22 @@ struct BattleServerTest {
     void s_step_fires_all(float step, float game_time) { server->step_fires_all(step, game_time); }
     void s_step_flooding_all(float step, float game_time) { server->step_flooding_all(step, game_time); }
     void s_flush_syncs() { server->flush_syncs(); }
+    void s_send_section_hp(int ship, int section) { server->send_section_hp(server->ships[ship], section); }
+    // The ship's right broadside: every loaded gun, or one (single shot).
+    bool s_fire_right(int index, bool single) {
+        auto context = make_bot_fire_context(ship(index), 1, now(), 200.0f, 0.0f);
+        context[kShipFireModeOffset] = single ? kFireModeSingle : 0;
+        return server->fire_ship(index, context);
+    }
+    void load_guns(int index) {
+        for (auto& deck : ship(index).reload_until) std::fill(deck.begin(), deck.end(), 0.0f);
+    }
+    std::size_t due_bullets() { return server->scheduled_bullets.size(); }
+    void s_launch_bullets(float game_time) { server->launch_due_bullets(game_time); }
     void s_send_hole_counts() { server->send_hole_counts(); }
+    void s_spawn(std::size_t index) { server->spawn_for(client(index)); }
+    void s_send_stocked_hold(std::size_t index) { server->send_stocked_hold(client(index)); }
+    void s_break_section(int ship, int section) { server->break_section(ship, section); }
     const std::map<std::string, unsigned>& allowed() { return server->allowed_addresses; }
     void s_refresh_allow_list() { server->refresh_allow_list(); }
     // A join (kInstanceJoinInfo: the name as a .NET string) from connection `guid`.
@@ -248,6 +263,13 @@ struct BattleServerTest {
         server->handle_join(&packet);
     }
     void s_magazine_blast(int index, float game_time) { server->magazine_blast(index, game_time); }
+    void s_note_aim(int index, unsigned char side, float range, float angle) { server->note_aim(index, side, range, angle); }
+    BotAim perfect_aim(int index, unsigned char side, const BattleShip& enemy) {
+        return resolve_bot_aim(ship(index), side, enemy.motion, [&](float seconds) {
+            return server_lookahead(enemy, seconds, server->config.nostalgia_sailing, server->sailing_tuning);
+        }, 0.0f, 0.0f);
+    }
+    void s_report_aim_checks() { server->report_aim_checks(); }
     bool s_extend_roster() { return server->extend_roster(); }
     bool ball_crossed_powder() { return server->ball_crossed_powder; }
     bool repair(int index, const char* slot) { return server->repair_ship(index, naval::slot_id(slot)); }
@@ -555,23 +577,39 @@ TEST_CASE("an Endymion in a battle has the other big frigates' heel limit") {
     CHECK(motion_of(diana.ship(0)).max_roll_angle == doctest::Approx(20.0f));
 }
 
-TEST_CASE("SHIP_SINKING goes to each client once per step, and only when the underwater counts change") {
+TEST_CASE("a ship's leaks go only to those aboard, once per step, and only when the underwater counts change") {
     BattleServerTest t;
-    const std::size_t a = t.captain(0), b = t.captain(1);
+    const std::size_t enemy = t.captain(0), captain = t.captain(1), watcher = t.captain(1);
+    t.client(watcher).spectator = true;
     t.s_send_hole_counts();
-    const std::int32_t before_a = t.sent(a), before_b = t.sent(b);
+    const std::int32_t e = t.sent(enemy), c = t.sent(captain), w = t.sent(watcher);
     t.s_send_hole_counts();
-    CHECK(t.sent(a) == before_a);  // nothing changed
+    CHECK(t.sent(captain) == c);  // nothing changed
     t.ship(1).flooding.underwater_holes[naval::kBoardLeft] = 1;
     t.ship(1).flooding.underwater_holes[naval::kBoardLeft] = 2;  // a second hole in the same step
     t.ship(1).flooding.board_holes[naval::kBoardRight] = 1;
     t.s_send_hole_counts();
-    CHECK(t.sent(a) == before_a + 1);
-    CHECK(t.sent(b) == before_b + 1);
+    CHECK(t.sent(captain) == c + 1);
+    CHECK(t.sent(watcher) == w + 1);
+    CHECK(t.sent(enemy) == e);
     t.ship(1).flooding.board_holes[naval::kBoardRight] = 2;  // above the water only
     t.s_send_hole_counts();
-    CHECK(t.sent(a) == before_a + 1);
-    CHECK(t.sent(b) == before_b + 1);
+    CHECK(t.sent(captain) == c + 1);
+    CHECK(t.sent(enemy) == e);
+}
+
+TEST_CASE("a captain who comes aboard a leaking ship is told its leaks") {
+    const auto spawn_messages = [](bool leaking) {
+        BattleServerTest t;
+        if (leaking) {
+            t.ship(0).flooding.underwater_holes[naval::kBoardLeft] = 2;
+            t.s_send_hole_counts();  // before anyone is aboard
+        }
+        const std::size_t captain = t.captain(0, false);
+        t.s_spawn(captain);
+        return t.sent(captain);
+    };
+    CHECK(spawn_messages(true) == spawn_messages(false) + 1);
 }
 
 TEST_CASE("a magazine blast hurts the hulls near it and spares those far away") {
@@ -824,6 +862,365 @@ TEST_CASE("ship events from the captain: crew focus, standing guns down, surrend
     CHECK(t.counters().other == other + 1);
 }
 
+TEST_CASE("only the captain is told the ship's crew focus") {
+    BattleServerTest t;
+    const std::size_t gunner = t.captain(0), enemy = t.captain(1);
+    BattleShip& ship = t.ship(0);
+    ship.datacore_dirty = true;
+    t.s_flush_syncs();  // the first sync carries every module
+    const auto others_see = make_universal_ship_init(ship, Viewer::Other), own = make_universal_ship_init(ship, Viewer::Captain);
+    const std::int32_t g = t.sent(gunner), e = t.sent(enemy);
+
+    t.deliver(gunner, BattleServerTest::ship_event(ship.scene_id, kEventSwitchCrewMode, {1}));  // Gunnery off
+    REQUIRE((ship.crew_focus & 2u) == 0);
+    const std::int32_t answered = t.sent(gunner);
+    CHECK(answered == g + 1);  // SET_CREW_SKILL_STATE
+    t.s_flush_syncs();
+    CHECK(t.sent(gunner) == answered + 1);
+    CHECK(t.sent(enemy) == e);
+    // Nor from a ship spawned for them later.
+    CHECK(make_universal_ship_init(ship, Viewer::Other) == others_see);
+    CHECK(make_universal_ship_init(ship, Viewer::Captain) != own);
+
+    naval::damage_module(ship.loadout, "ARMOR_LEFT", 100.0f);  // the hull still shows
+    ship.datacore_dirty = true;
+    t.s_flush_syncs();
+    CHECK(t.sent(enemy) == e + 1);
+}
+
+TEST_CASE("each ball's path goes only to those aboard: the captain and a spectator watching from the ship") {
+    BattleServerTest t;
+    const std::size_t gunner = t.captain(0), enemy = t.captain(1), watcher = t.captain(0), other = t.captain(1);
+    t.client(watcher).spectator = t.client(other).spectator = true;
+    t.load_guns(0);
+    REQUIRE(t.s_fire_right(0, false));
+    const auto balls = static_cast<std::int32_t>(t.due_bullets());
+    REQUIRE(balls > 1);
+    const std::int32_t g = t.sent(gunner), e = t.sent(enemy), w = t.sent(watcher), o = t.sent(other);
+    CHECK(e > 0);  // FIRE itself goes to everyone: they draw the broadside from it
+    t.s_launch_bullets(t.now() + 60.0f);
+    CHECK(t.due_bullets() == 0);
+    CHECK(t.sent(gunner) == g + balls);
+    CHECK(t.sent(watcher) == w + balls);
+    CHECK(t.sent(enemy) == e);
+    CHECK(t.sent(other) == o);
+}
+
+TEST_CASE("another captain is not told a ship's upgrades, books and perks") {
+    BattleServerTest t;
+    BattleShip plain = t.ship(0), fitted = t.ship(0);
+    const auto deck = std::find_if(plain.loadout.modules.begin(), plain.loadout.modules.end(), [](const naval::ModuleSlot& module) {
+        return module.slot_name.rfind("DECK_", 0) == 0 && module.cannon_firepower > 0.0f;
+    });
+    REQUIRE(deck != plain.loadout.modules.end());
+    naval::ItemModule item;  // one of each kind the stock game never shows
+    for (const char* effect : {"SHIP_MAX_SPEED", "SHIP_TURNING_SPEED", "FIREZONE_HORIZONTAL_ROTATION_SPEED",
+                               "CREW_DAMAGE_RECEIVED_DECREASE_PERCENT", "PERK_CANNON_RELOAD_MODIFICATOR", "MARINES_PERCENTAGE"}) {
+        item.modifiers.push_back({"NONE", effect, 0.1f, 5.0f});
+    }
+    for (const char* effect : {"CANNON_RELOAD_TIME", "CANNON_BASIC_DAMAGE", "CANNON_CREW_REQUIRED", "FIRE_PROBABILITY"}) {
+        item.modifiers.push_back({"DECK_ALL", effect, 0.0f, -7.0f});
+    }
+    for (const char* slot : {"ARMOR_ALL_SIDES", "INTERNAL_STRUCTURE", "SAIL", "RUDDER", "WATER_PUMP"}) {
+        item.modifiers.push_back({slot, "MODULE_BASE_HP", 0.0f, 20.0f});
+    }
+    item.modifiers.push_back({"MAST", "MAST_BOTTOM_SECTION_HP", 0.0f, 25.0f});
+    item.modifiers.push_back({"REPAIR_ARMOR", "REPAIR_PERCENT", 0.0f, 10.0f});
+    naval::apply_external_module(fitted.modifiers, item);
+    naval::materialize_external_base_hp(fitted.loadout, fitted.modifiers);
+    init_rigging(fitted);
+    CHECK(make_universal_ship_init(fitted, Viewer::Captain) != make_universal_ship_init(plain, Viewer::Captain));
+    // To everyone else, and to those watching aboard, the very same ship.
+    CHECK(make_universal_ship_init(fitted, Viewer::Other) == make_universal_ship_init(plain, Viewer::Other));
+    CHECK(make_universal_ship_init(fitted, Viewer::Spectator) == make_universal_ship_init(plain, Viewer::Spectator));
+
+    // Hit points keep their part of the whole, in the module, the sails and
+    // the masts.
+    naval::ModuleSlot* side = naval::find_module(fitted.loadout, "ARMOR_LEFT");
+    const float plain_base = naval::find_module(plain.loadout, "ARMOR_LEFT")->base_hp;
+    REQUIRE(side->base_hp == doctest::Approx(1.2f * plain_base));
+    side->current_hp *= 0.5f;
+    CHECK(shown_hp(*side, side->current_hp)[0] == plain_base);
+    CHECK(shown_hp(*side, side->current_hp)[1] == doctest::Approx(0.5f * plain_base));
+    CHECK(shown_sail_scale(fitted) == doctest::Approx(1.0f / 1.2f));
+    CHECK(shown_sail_scale(plain) == 1.0f);
+    bool bottom = false;
+    for (std::size_t section = 0; section < fitted.model.sections.size(); ++section) {
+        const bool boosted = fitted.model.sections[section].hp_attribute == "MAST_BOTTOM_SECTION_HP";
+        bottom = bottom || boosted;
+        CHECK(shown_section_scale(fitted, static_cast<int>(section)) == doctest::Approx(boosted ? 1.0f / 1.25f : 1.0f));
+    }
+    CHECK(bottom);
+
+    // What the stock game draws a shot or a bounce from stays, as one total.
+    naval::ItemModule drawn;
+    for (const char* effect : {"CANNON_DISPERSION_PER100M", "CANNON_DISPERSION_VERTICAL_PER100M", "CANNON_BASIC_PENETRATION"}) {
+        drawn.modifiers.push_back({"DECK_ALL", effect, 0.0f, -10.0f});
+        drawn.modifiers.push_back({"DECK_ALL", effect, 0.0f, 4.0f});
+    }
+    naval::apply_external_module(fitted.modifiers, drawn);
+    const naval::ShipModifiers shown = shown_modifiers(fitted.modifiers);
+    for (const char* effect : {"CANNON_DISPERSION_PER100M", "CANNON_DISPERSION_VERTICAL_PER100M", "CANNON_BASIC_PENETRATION"}) {
+        CHECK(naval::slot_attribute_or(fitted.loadout, shown, deck->slot_id, effect) ==
+              naval::slot_attribute_or(fitted.loadout, fitted.modifiers, deck->slot_id, effect));
+    }
+    CHECK(shown.external_ship.empty());
+    CHECK(make_universal_ship_init(fitted, Viewer::Other) != make_universal_ship_init(plain, Viewer::Other));
+}
+
+TEST_CASE("others are told how much of a ship's masts is left, not which section is hurt") {
+    BattleServerTest t;
+    const std::size_t captain = t.captain(0), enemy = t.captain(1);
+    BattleShip& ship = t.ship(0);
+    const int sections = static_cast<int>(ship.section_hp.size());
+    REQUIRE(sections > 2);
+    ship.datacore_dirty = true;
+    t.s_flush_syncs();
+    std::vector<float> first;
+    for (const int hurt : {0, sections - 1}) {
+        BattleShip hit = ship;
+        hit.section_hp[hurt] -= 50.0f;
+        float share = 0.0f;
+        const auto shown = shown_section_hp(hit, share);
+        CHECK(share < 1.0f);
+        if (first.empty()) first = shown;
+        for (int section = 0; section < sections; ++section) {
+            CHECK(shown[section] == doctest::Approx(ship.section_hp[section] * share));  // all the same part
+            CHECK(shown[section] == doctest::Approx(first[section]));
+        }
+    }
+    const std::int32_t c = t.sent(captain), e = t.sent(enemy);
+    ship.section_hp[0] *= 0.5f;
+    t.s_send_section_hp(0, 0);
+    CHECK(t.sent(captain) == c + 1);  // the very section
+    CHECK(t.sent(enemy) == e);
+    t.s_flush_syncs();
+    CHECK(t.sent(captain) == c + 1);
+    CHECK(t.sent(enemy) == e + sections);
+    t.s_flush_syncs();
+    CHECK(t.sent(enemy) == e + sections);  // once
+}
+
+TEST_CASE("whoever comes aboard mid-battle is told which masts are down or hurt") {
+    // Messages at the spawn, then those with a captain's first input.
+    const auto messages = [](bool fallen, bool spectator) {
+        BattleServerTest t;
+        if (fallen) {
+            BattleShip& ship = t.ship(1);
+            int top = 0;  // of the first mast
+            while (ship.model.sections[top].above >= 0) top = ship.model.sections[top].above;
+            t.s_break_section(1, top);
+        }
+        const std::size_t newcomer = t.captain(0, false);
+        t.client(newcomer).spectator = spectator;
+        t.s_spawn(newcomer);
+        const std::int32_t spawned = t.sent(newcomer);
+        if (!spectator) t.s_send_stocked_hold(newcomer);
+        return std::array<std::int32_t, 2>{spawned, t.sent(newcomer) - spawned};
+    };
+    BattleServerTest t;
+    const auto masts = make_masts_so_far(t.ship(1), Viewer::Other);
+    CHECK(masts.empty());
+    const std::int32_t told = static_cast<std::int32_t>(t.ship(1).model.sections.size()) + 1;  // each section, and the fall
+    const auto whole = messages(false, false), down = messages(true, false);
+    CHECK(down[0] == whole[0]);  // a captain's client is not ready for it yet
+    CHECK(down[1] == whole[1] + told);
+    CHECK(messages(true, true)[0] == messages(false, true)[0] + told);  // a spectator sends no input to wait for
+}
+
+TEST_CASE("battle sails are shown once they are set, not when they are ordered") {
+    BattleServerTest t;
+    std::vector<BattleShip> one{t.ship(0)};
+    const auto sails = [&](naval::SailState order, float level) {
+        one[0].motion.sail = order;
+        one[0].motion.sail_level_percent = level;
+        return make_universal_ship_additional_update(0.0f, one);
+    };
+    CHECK(sails(naval::SailState::Battle, 90.0f) == sails(naval::SailState::Full, 90.0f));
+    CHECK(sails(naval::SailState::Battle, 90.0f) == sails(naval::SailState::Stop, 90.0f));
+    CHECK(sails(naval::SailState::Battle, 75.0f) != sails(naval::SailState::Full, 75.0f));
+}
+
+TEST_CASE("the water in a hull is told to its captain and to those watching aboard") {
+    BattleServerTest t;
+    const std::size_t captain = t.captain(0), enemy = t.captain(1), watcher = t.captain(0);
+    t.client(watcher).spectator = true;
+    BattleShip& ship = t.ship(0);
+    const auto dry = make_universal_ship_init(ship, Viewer::Other);
+    ship.datacore_dirty = true;
+    t.s_flush_syncs();
+    const std::int32_t c = t.sent(captain), e = t.sent(enemy), w = t.sent(watcher);
+    ship.flooding.water = 0.4f;
+    t.s_flush_syncs();
+    CHECK(t.sent(captain) > c);
+    CHECK(t.sent(watcher) > w);
+    CHECK(t.sent(enemy) == e);
+    CHECK(make_universal_ship_init(ship, Viewer::Other) == dry);
+    CHECK(make_universal_ship_init(ship, Viewer::Spectator) != dry);
+}
+
+// A captain's client, honest or not: helm messages with the aim report behind
+// them (client/loader/AimReport.cs, GunAim.cs), and shots.
+struct AimClient {
+    BattleShip& ship;
+    float clock = 100.0f;
+    int side = 1, camera = 4, flags = 0x10;  // the aiming view, the guns following it
+    float across = 0.0f, up = 0.0f, wanted = 0.0f;
+    float look = 90.0f, look_up = 0.0f, height = 0.0f;
+
+    explicit AimClient(BattleShip& of) : ship(of) { stand(); }
+    void stand() { height = ship_point_to_world(ship.motion, {ship.model.decks[deck()].aim_x, ship.model.decks[deck()].aim_y, ship.model.decks[deck()].aim_z}).y; }
+    std::size_t deck() const {
+        naval::guard::ZoneGuns guns;
+        return static_cast<std::size_t>(aiming_deck(ship, static_cast<unsigned char>(side), nullptr, guns));
+    }
+    std::vector<unsigned char> message(int more = 0) const {
+        std::vector<unsigned char> input{kShipsManager, kShipInput};
+        append_f32(input, 0.0f);  // helm
+        input.push_back(2);       // sails
+        append_f32(input, 0.0f);
+        append_f32(input, 0.0f);
+        input.push_back(0);
+        input.push_back(static_cast<unsigned char>(0x80 | (side << 4)));
+        append_f32(input, 0.0f);
+        append_f32(input, clock);
+        const auto put = [&](float value) { append_i16(input, static_cast<std::int16_t>(std::lround(std::clamp(value, -32767.0f, 32767.0f)))); };
+        put(across / 90.0f * 16000.0f);
+        input.push_back(static_cast<unsigned char>(camera | flags | more));
+        put(up * 360.0f);
+        put(wanted * 360.0f);
+        put(look * 180.0f);
+        put(look_up * 360.0f);
+        append_i16(input, static_cast<std::int16_t>(static_cast<std::uint16_t>(height * 100.0f)));
+        input.push_back(45);
+        return input;
+    }
+    bool send(const std::vector<unsigned char>& bytes) {
+        ReceivedUniversal received;
+        received.content = bytes.data() + 2;
+        received.content_length = bytes.size() - 2;
+        AimReport report;
+        if (!decode_aim_report(received, report)) return false;
+        take_aim_report(ship, report, clock);
+        return true;
+    }
+    // Looks there, and the guns said to be there already.
+    void aim(float to_across, float to_up) {
+        look = 90.0f - to_across;
+        look_up = to_up * 1.5f;
+        across = to_across;
+        up = wanted = to_up;
+    }
+    void hold(float seconds) {
+        for (const float end = clock + seconds; clock < end; clock += 0.05f) send(message());
+    }
+    struct Shot { float across, range; };
+    // Asks for a range and an angle; what the server fires at instead.
+    Shot fire(float range, float angle, bool told = true) {
+        if (told) send(message(0x20));
+        auto context = make_bot_fire_context(ship, static_cast<unsigned char>(side), clock, range, angle);
+        enforce_aim(ship, context, clock, true);
+        return {read_f32(context.data() + 19) * 90.0f, read_f32(context.data() + 7)};
+    }
+    float range(float at_up) const {
+        naval::guard::ZoneGuns guns;
+        aiming_deck(ship, static_cast<unsigned char>(side), nullptr, guns);
+        return static_cast<float>(naval::guard::zone_distance_at(guns, at_up));
+    }
+};
+
+TEST_CASE("an aim report is read as the client packs it") {
+    BattleServerTest t;
+    std::vector<unsigned char> message = AimClient(t.ship(0)).message();
+    CHECK(message.size() == 39);
+    // The very bytes of the client's own test (tests/DemoTests.cs).
+    message = {0x01, 0x0a, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0x0f, 0xb7, 0x28, 0x3f, 0, 0xa0, 0, 0, 0, 0, 0, 0x59, 0x0c, 0xe5, 0x42, 0xfe, 0xff,
+               0x14, 0x68, 0x01, 0x68, 0x01, 0x4c, 0xc6, 0x68, 0x01, 0x90, 0x01, 0x2d};
+    message.erase(message.begin() + 19);  // written above with one zero too many
+    ReceivedUniversal received;
+    received.content = message.data() + 2;
+    received.content_length = message.size() - 2;
+    AimReport report;
+    REQUIRE(decode_aim_report(received, report));
+    CHECK(static_cast<int>(report.side) == 2);
+    CHECK(report.camera == AimCamera::Aiming);
+    CHECK(report.turning);
+    CHECK_FALSE(report.shot);
+    CHECK_FALSE(report.keys);
+    CHECK(report.up_deg == 1.0f);
+    CHECK(report.up_wanted_deg == 1.0f);
+    CHECK(report.look_up_deg == 1.0f);
+    CHECK(report.look_deg == doctest::Approx(-82.0667f));
+    CHECK(report.camera_height == 4.0f);
+    received.content_length = 25;  // the stock client reports nothing
+    CHECK_FALSE(decode_aim_report(received, report));
+}
+
+TEST_CASE("a range is measured with the flight time the client was given") {
+    BattleServerTest t;
+    BattleShip& ship = t.ship(0);
+    naval::guard::ZoneGuns plain, trimmed;
+    ship.loadout.slot_modifiers.clear();
+    REQUIRE(aiming_deck(ship, 1, nullptr, plain) >= 0);
+    apply_gunnery_trims(ship.loadout, 1.5f, 0.8f);
+    REQUIRE(aiming_deck(ship, 1, nullptr, trimmed) >= 0);
+    CHECK(trimmed.fly_time == doctest::Approx(1.5 * plain.fly_time));
+    CHECK(trimmed.altitude == plain.altitude);
+    CHECK(trimmed.speed == plain.speed);
+}
+
+TEST_CASE("guns do not follow a look the screen did not show") {
+    BattleServerTest t;
+    BattleShip& ship = t.ship(0);
+    AimClient me(ship);
+    me.hold(5.0f);
+    me.aim(10.0f, 0.0f);
+    me.flags |= 0x80;  // the client: the picture was of something else
+    me.hold(20.0f);
+    CHECK(me.fire(me.range(0.0f), 10.0f).across == 0.0f);
+    me.flags &= ~0x80;
+    me.hold(20.0f);
+    CHECK(me.fire(me.range(0.0f), 10.0f).across == doctest::Approx(10.0f));
+}
+
+TEST_CASE("a shot the captain aims goes where they aimed it") {
+    BattleServerTest t;
+    AimClient me(t.ship(0));
+    me.aim(0.0f, 0.0f);
+    me.hold(3.0f);
+    auto shot = me.fire(me.range(0.0f), 0.0f);
+    CHECK(shot.range == me.range(0.0f));
+    CHECK(shot.across == 0.0f);
+    const float side = 0.5f * effective_fire_zone(me.ship).max_horizontal_angle;
+    me.aim(side, 3.0f);
+    me.hold(30.0f);
+    shot = me.fire(me.range(3.0f), side);
+    CHECK(shot.range == me.range(3.0f));
+    CHECK(shot.across == doctest::Approx(side).epsilon(0.001));
+}
+
+#ifdef MORE_TESTS  // battle_server.sh: more of the same kind, from another file
+#include MORE_TESTS
+#endif
+
+TEST_CASE("single shots keep to the hull's cooldown") {
+    BattleServerTest t;
+    t.load_guns(0);
+    const float cooldown = naval::ship_attribute_or(t.ship(0).loadout, t.ship(0).modifiers, "SHIP_SINGLE_SHOT_COOLDOWN", 0.0f);
+    CHECK(cooldown == 1.0f);  // the game data's, on every hull
+    int fired = 0;
+    for (int attempt = 0; attempt < 8; ++attempt) fired += t.s_fire_right(0, true);
+    CHECK(fired == 3);  // all at once: the allowance for a slow line
+    CHECK(t.due_bullets() == 3);
+    CHECK_FALSE(t.s_fire_right(0, true));
+    t.load_guns(1);
+    CHECK(t.s_fire_right(1, true));      // each ship on its own
+    t.ship(0).single_shot_due -= cooldown;  // a second later
+    CHECK(t.s_fire_right(0, true));
+    CHECK_FALSE(t.s_fire_right(0, true));
+    CHECK(t.s_fire_right(0, false));     // a broadside does not wait
+}
+
 TEST_CASE("a roster that cannot be read keeps the last address list") {
     BattleServerTest t(true);
     std::string text;
@@ -1074,4 +1471,60 @@ int main(int argc, char** argv) {
     }
     doctest::Context context(split, argv);
     return context.run();
+}
+
+// -- the server's demo (battle_demo.h) -------------------------------------------
+
+TEST_CASE("demo: a disk that fails ends the recording, not the battle") {
+    namespace fs = std::filesystem;
+    const fs::path folder = fs::temp_directory_path() / ("promod-demo-" + std::to_string(::getpid()));
+    fs::create_directories(folder);
+    const std::string order_file = (folder / "demo.order").string(), file = (folder / "demos" / "a.napdemo").string();
+    std::ofstream(order_file) << "g1\n" << file << "\n\n{\"battle\":\"g1\"}\n";
+    naval::BattleDemo::Order order;
+    CHECK(!naval::BattleDemo::read_order(order_file, "g2", order));  // the last round's order
+    CHECK(!naval::BattleDemo::read_order(order_file, "", order));
+    CHECK(!naval::BattleDemo::read_order(order_file + "-none", "g1", order));
+    REQUIRE(naval::BattleDemo::read_order(order_file, "g1", order));
+
+    const std::vector<unsigned char> message(50000, 7);
+    std::string why;
+    {
+        naval::BattleDemo demo;
+        demo.sent({1}, true, message);  // not recording: nothing
+        CHECK(!fs::exists(file));
+        demo.start(order, order_file + ".seal");
+        demo.joined(1, "{\"name\":\"Ana\"}");
+        for (int i = 0; i < 20; ++i) demo.sent({1, 2}, true, message);
+        demo.sent({1}, true, std::vector<unsigned char>(65535, 1));  // does not fit a record: left out
+        CHECK(demo.tick(why));
+        demo.stop("{\"end\":1}");
+        CHECK(!demo.active());
+        std::ifstream seal(order_file + ".seal");
+        std::string generation, id, text;
+        int blocks = 0;
+        seal >> generation >> id >> blocks >> text;
+        CHECK(generation == "g1");
+        CHECK(blocks == 4);  // 1 MB in blocks of 256 KB
+        CHECK(text.size() == 64);
+        CHECK(fs::file_size(file) > 1000);
+    }
+    for (const std::string& bad : {(folder / "demo.order" / "in a file" / "a.napdemo").string(), std::string("/dev/full")}) {
+        naval::BattleDemo demo;
+        order.file = bad;
+        demo.start(order, order_file + ".seal");
+        bool told = false;
+        for (int i = 0; i < 400 && !told; ++i) {
+            for (int j = 0; j < 6; ++j) demo.sent({1}, true, message);
+            told = !demo.tick(why);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK_MESSAGE(told, bad);
+        CHECK(!why.empty());
+        CHECK(!demo.active());
+        CHECK(demo.tick(why));  // said once
+        demo.sent({1}, true, message);
+        demo.stop("{}");
+    }
+    fs::remove_all(folder);
 }

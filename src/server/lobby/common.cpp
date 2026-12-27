@@ -16,6 +16,7 @@
 #include <windows.h>
 #else
 #include <climits>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -69,6 +70,21 @@ void write_file_atomic(const fs::path& path, const std::string& data) {
         if (!out) throw PromodError("cannot write " + temporary.string());
     }
     replace_file(temporary, path);
+}
+
+void write_file_private(const fs::path& path, const std::string& data) {
+#ifdef _WIN32
+    write_file_atomic(path, data);
+#else
+    const fs::path temporary = path.u8string() + ".tmp";
+    fs::remove(temporary);
+    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) throw PromodError("cannot write " + temporary.u8string());
+    const bool written = ::write(fd, data.data(), data.size()) == static_cast<ssize_t>(data.size());
+    ::close(fd);
+    if (!written) throw PromodError("cannot write " + temporary.u8string());
+    fs::rename(temporary, path);
+#endif
 }
 
 std::string trim(const std::string& text) {

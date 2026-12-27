@@ -12,6 +12,7 @@
 #include "../battle_water.h"
 #include "../battle_wind.h"
 #include "../damage.h"
+#include "../common/shot_luck.h"
 #include "../common/wind_schedule.h"
 
 #include <algorithm>
@@ -29,6 +30,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -36,6 +38,69 @@
 
 using naval::wind::follow_heading;
 using naval::wind::signed_heading;
+
+TEST_CASE("shot luck: HMAC-SHA256 as RFC 4231 has it") {
+    using naval::luck::Hmac;
+    using naval::luck::hex;
+    CHECK(hex(Hmac(std::string(20, '\x0b'))("Hi There")) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+    CHECK(hex(Hmac("Jefe")("what do ya want for nothing?")) == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    CHECK(hex(Hmac(std::string(131, '\xaa'))("Test Using Larger Than Block-Size Key - Hash Key First")) ==
+          "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+    CHECK(hex(Hmac(std::string(131, '\xaa'))("This is a test using a larger than block-size key and a larger than block-size data. "
+                                             "The key needs to be hashed before being used by the HMAC algorithm.")) ==
+          "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2");
+}
+
+// The same numbers in tests/test_fair_play.py: whatever this server draws, the players' checker has to draw too.
+TEST_CASE("shot luck: what is drawn is the same on every build, and as tools/fair_play.py draws it") {
+    const std::string secret(64, 'a');
+    CHECK(naval::luck::commitment("round1", secret) == "b8d0b9085651140bd372a15544019e30ce9b3b9a3cc724a7722d14f22d8f785e");
+    const std::string key = naval::luck::round_key("round1", secret);
+    CHECK(key == "d5c56d14811035de553f7daf13f723a0d26b3e7d6992e6d6656fc1986d173454");
+    const naval::luck::Shots luck(key);
+    CHECK(luck.ready());
+    CHECK_FALSE(naval::luck::Shots().ready());
+    CHECK(luck.ball(0, 1, 0, 0, 0).across == 0.8285791873931885f);
+    CHECK(luck.ball(0, 1, 0, 0, 0).along == 0.5642321109771729f);
+    CHECK(luck.ball(49, 312, 7, 31, 5).across == 0.04456120729446411f);
+    CHECK(luck.ball(49, 312, 7, 31, 5).along == 0.4918515682220459f);
+}
+
+TEST_CASE("shot luck: every ball its own, evenly over the spread") {
+    const naval::luck::Shots luck(naval::luck::round_key("round1", std::string(64, 'b')));
+    std::set<std::pair<float, float>> seen;
+    std::array<std::array<int, 20>, 2> bins{};
+    double sums[2] = {}, both = 0.0, next = 0.0;
+    float last = 0.5f;
+    int balls = 0;
+    for (int ship = 0; ship < 10; ++ship)
+        for (int shot = 1; shot <= 50; ++shot)
+            for (int deck = 0; deck < 4; ++deck)
+                for (int gun = 0; gun < 25; ++gun)
+                    for (int pellet = 0; pellet < 2; ++pellet) {
+                        const naval::luck::Draw draw = luck.ball(ship, shot, deck, gun, pellet);
+                        REQUIRE((draw.across >= 0.0f && draw.across < 1.0f && draw.along >= 0.0f && draw.along < 1.0f));
+                        ++bins[0][static_cast<std::size_t>(draw.across * 20)];
+                        ++bins[1][static_cast<std::size_t>(draw.along * 20)];
+                        sums[0] += draw.across - 0.5, sums[1] += draw.along - 0.5;
+                        both += (draw.across - 0.5) * (draw.along - 0.5);
+                        next += (draw.across - 0.5) * (last - 0.5);
+                        last = draw.across;
+                        seen.insert({draw.across, draw.along});
+                        ++balls;
+                    }
+    CHECK(seen.size() == static_cast<std::size_t>(balls));  // 100,000 of 2^48 places: none twice
+    for (const auto& way : bins) {
+        double chi = 0.0;
+        const double each = balls / 20.0;
+        for (const int count : way) chi += (count - each) * (count - each) / each;
+        CHECK(chi < 43.8);  // 19 degrees of freedom: 1 in 1000
+    }
+    const double deviation = std::sqrt(1.0 / 12.0 / balls);
+    for (const double sum : sums) CHECK(std::fabs(sum / balls) < 4 * deviation);
+    CHECK(std::fabs(both / balls) < 4.0 / 12.0 / std::sqrt(balls));  // along says nothing of across,
+    CHECK(std::fabs(next / balls) < 4.0 / 12.0 / std::sqrt(balls));  // nor a gun of the next
+}
 
 TEST_CASE("signed_heading folds any degree count into -179..180") {
     CHECK(signed_heading(0) == 0);

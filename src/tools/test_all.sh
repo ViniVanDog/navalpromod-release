@@ -48,6 +48,17 @@ step() {  # name command...
     fi
 }
 
+# More steps, where this copy of the source has them.
+more_tests() { :; }
+# shellcheck source=/dev/null
+[[ -f $root/redacted/tests.sh ]] && source "$root/redacted/tests.sh"
+
+# Rounds played with a headless battle client, which not every copy has.
+probe_step() {
+    if [[ -x $server/native/bin/battle-probe ]]; then step "$@"
+    else printf '%-22s skipped (no native/bin/battle-probe)\n' "$1"; fi
+}
+
 # The C++ suite.
 lobby_tests() {
     lobby/bin/promod-lobby-tests | tee /dev/stderr | grep -qF '| 0 failed |' \
@@ -79,6 +90,7 @@ step build-lobby      bash lobby/build.sh
 step loadout-pool     lobby/bin/promod-server loadout-pool --check "$src/client/loader/official_loadouts.json"
 step client-logic     bash "$src/client/tests/run.sh"
 step battle-guard     bash native/tests/run.sh
+more_tests quick
 step download-limits  python3 tools/e2e_download_limits.py
 step update-fallback  python3 tools/e2e_update_fallback.py
 if (( quick )); then
@@ -89,21 +101,22 @@ fi
 step build-battle     env WERROR=1 bash native/build.sh
 step raknet-patches   bash native/tests/raknet.sh
 step battle-server    bash native/tests/battle_server.sh
-step build-probe      bash tools/battle_probe/build.sh
+more_tests built
 step lobby-unit       lobby_tests
 step battle-self-test battle_self_test
 step bot-self-test    native/bin/promod-battle --self-test-bots
 step bot-sailing      bash native/tests/bot_sailing.sh
-step e2e-round        e2e_rounds
-step e2e-bots         python3 tools/e2e_bots.py
-step e2e-sizes        python3 tools/e2e_sizes.py
-step e2e-local        python3 tools/e2e_local.py
+probe_step e2e-round        e2e_rounds
+probe_step e2e-bots         python3 tools/e2e_bots.py
+probe_step e2e-sizes        python3 tools/e2e_sizes.py
+probe_step e2e-land         python3 tools/e2e_land.py
+probe_step e2e-local        python3 tools/e2e_local.py
 step e2e-local-rules  python3 tools/e2e_local_rules.py
-step recovery         e2e_recovery
+probe_step recovery         e2e_recovery
 step saved-state      python3 tools/e2e_state.py
 step steam           e2e_steam
 step ruleset-e2e     python3 tools/e2e_ruleset.py
-step connections      python3 tools/e2e_connections.py
+more_tests full
 step master-client    python3 tools/e2e_master_client.py
 step client-session   python3 tools/client_session.py
 if [[ -n ${NA_GAME_DIR:-} ]]; then
@@ -117,7 +130,7 @@ else
     printf '%-22s skipped (set NA_GAME_DIR to a Naval Action folder)\n' item-audit certificate patcher engine-patch installer installer-builds
 fi
 if (( soak )); then
-    step soak         soak_rounds
+    probe_step soak         soak_rounds
 fi
 if (( arm )); then
     step arm64        bash "$src/tools/test_arm64.sh"

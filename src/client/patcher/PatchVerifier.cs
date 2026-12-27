@@ -11,6 +11,8 @@ namespace Promod.Patcher;
 internal static class PatchVerifier
 {
     private const string Client = "Promod.Client.PromodClient";
+    private const string Aim = "Promod.Client.GunAim";
+    private const string Demos = "Promod.Client.DemoHooks";
     private const string Panel = "Promod.Client.PromodPanel";
 
     public static (string Report, bool Ok) Verify(string game)
@@ -61,6 +63,32 @@ internal static class PatchVerifier
         {
             var body = Method(module, "ShipFiringSmoke", "Spawn", 3).Body.Instructions;
             return body.Count == 1 && body[0].OpCode.Code == Code.Ret ? null : "the cloud is still made";
+        });
+        Check("helm messages report the aim (ClientShipController.SendInputContent, ClientShipInput.UpdateInput)", () =>
+        {
+            var send = Method(module, "NavalAction.Client.Battle.Ship.ClientShipController", "SendInputContent", 4).Body.Instructions.ToList();
+            var report = send.FindIndex(i => IsCall(i, Aim, "Report"));
+            var pack = send.FindIndex(i => IsCall(i, Aim, "Pack"));
+            if (report < 0 || pack < report || send.Any(i => i.Operand is MethodReference m && m.Name == "PackContent")) return "no report before the message is packed";
+            var shot = Method(module, "NavalAction.Client.Battle.Manager.ClientShipsManager", "SendEventImpl", 1).Body.Instructions;
+            if (shot[0].OpCode.Code != Code.Ldarg_1 || !IsCall(shot[1], Aim, "Event")) return "SendEventImpl does not begin with GunAim.Event(event)";
+            var keys = Method(module, "ClientShipInput", "MakeForceFire", 1).Body.Instructions;
+            if (keys[0].OpCode.Code != Code.Ldarg_1 || !IsCall(keys[1], Aim, "Broadside")) return "MakeForceFire does not begin with GunAim.Broadside(side)";
+            if (keys.Where((i, at) => i.OpCode.Code == Code.Ret && !IsCall(keys[at - 1], Aim, "BroadsideDone")).Any()) return "MakeForceFire returns without GunAim.BroadsideDone()";
+            var update = Method(module, "ClientShipInput", "UpdateInput", 0).Body.Instructions;
+            return IsCall(update[^2], Aim, "AfterInput") && update.Count(i => i.OpCode.Code == Code.Ret) == 2   // and the demo's, at its start
+                ? null : "UpdateInput does not end with GunAim.AfterInput";
+        });
+        Check("demos see every battle message, and playing one connects nowhere and steers in the player's place (BattleDispatcher.Deliver, RakNetClientConnectionManager)", () =>
+        {
+            const string connection = "NavalAction.Client.Battle.Network.RakNetClientConnectionManager";
+            var deliver = Method(module, "NavalAction.Common.Battle.BattleDispatcher", "Deliver", 1).Body.Instructions;
+            var send = Method(module, connection, "SendData", 2).Body.Instructions;
+            if (deliver[0].OpCode.Code != Code.Ldarg_1 || !IsCall(deliver[1], Demos, "Received")) return "Deliver does not begin with DemoHooks.Received(message)";
+            if (send[0].OpCode.Code != Code.Ldarg_1 || !IsCall(send[1], Demos, "Sent")) return "SendData does not begin with DemoHooks.Sent(message)";
+            var input = Guard(Method(module, "ClientShipInput", "UpdateInput", 0), Demos, "Watching", 1);
+            if (input != null) return input;
+            return Guard(Method(module, connection, "Connect", 2), Demos, "Connecting", 0);
         });
         Check("phone-home methods stubbed (bug reporter, Jira, DxDiag, Google import)", () =>
         {

@@ -54,6 +54,8 @@ json read_json(const fs::path& path);
 // Writes path through a temporary file in the same folder, then replaces it,
 // so a reader sees the old file or the new one, never half of one.
 void write_file_atomic(const fs::path& path, const std::string& data);
+// The same, for a secret: readable by its owner only (on Windows as the folder is).
+void write_file_private(const fs::path& path, const std::string& data);
 // Moves temporary over path in one step, on Windows too. Throws PromodError.
 void replace_file(const fs::path& temporary, const fs::path& path);
 

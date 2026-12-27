@@ -12,16 +12,24 @@ namespace Promod.Client
     // server/tools/e2e_local.py starts the real server with these files.
     internal static partial class Program
     {
-        private const string LocalMaps = @"{""maps"":[{""id"":""santos@line"",""name"":""Santos"",""enabled"":true},{""id"":""santos@coastal"",""name"":""Santos"",""enabled"":true},
-            {""id"":""recife@line"",""name"":""Recife""},{""id"":""off@line"",""name"":""Off"",""enabled"":false},{""name"":""no id""}]}";
+        private const string LocalMaps = @"{""maps"":[{""id"":""santos@line"",""name"":""Santos"",""enabled"":true,""modes"":[""line""]},{""id"":""santos@coastal"",""name"":""Santos"",""enabled"":true,""modes"":[""coastal""]},
+            {""id"":""recife@line"",""name"":""Recife"",""modes"":[""line""]},{""id"":""off@line"",""name"":""Off"",""enabled"":false,""modes"":[""line""]},{""name"":""no id"",""modes"":[""line""]},
+            {""id"":""port-79"",""name"":""Kingston"",""modes"":[""line"",""frigates""]},{""id"":""no-sets"",""name"":""None""},{""id"":""new"",""name"":""New"",""modes"":[""galleys""]}]}";
+
+        // Arenas named as the server's own are: <map>@<set>.
+        private static List<LocalGame.Arena> Named(params string[] ids)
+        {
+            return ids.Select(id => new LocalGame.Arena { Id = id, Name = id, Sets = new List<string> { id.Substring(id.IndexOf('@') + 1) } }).ToList();
+        }
 
         private static void Local()
         {
             List<LocalGame.Arena> arenas = LocalGame.Arenas(LocalMaps);
-            Check("local: enabled maps only", "santos@line,santos@coastal,recife@line", string.Join(",", arenas.Select(arena => arena.Id)));
-            Check("local: each map named once", "Santos,Recife", string.Join(",", LocalGame.MapNames(arenas)));
-            Check("local: any map, any ships", 3, LocalGame.Chosen(arenas, LocalGame.AnyMap, "").Count);
-            Check("local: one map and set", "santos@coastal", string.Join(",", LocalGame.Chosen(arenas, "Santos", "coastal")));
+            Check("local: enabled maps only", "santos@line,santos@coastal,recife@line,port-79", string.Join(",", arenas.Select(arena => arena.Id)));
+            Check("local: each map named once", "Santos,Recife,Kingston", string.Join(",", LocalGame.MapNames(arenas)));
+            Check("local: any map, any ships", 4, LocalGame.Chosen(arenas, LocalGame.AnyMap, "").Count);
+            Check("local: one map and set", "santos@coastal", string.Join(",", LocalGame.Chosen(arenas, "Santos", "coastal").Select(arena => arena.Id)));
+            Check("local: an arena of two sets, whatever its id", "port-79", string.Join(",", LocalGame.Chosen(arenas, LocalGame.AnyMap, "frigates").Select(arena => arena.Id)));
             Check("local: a map without that set", 0, LocalGame.Chosen(arenas, "Recife", "coastal").Count);
 
             // The very file the installer puts beside the game.
@@ -30,11 +38,11 @@ namespace Promod.Client
             else
             {
                 List<LocalGame.Arena> real = LocalGame.Arenas(File.ReadAllText(shipped));
-                Check("local: the shipped maps are read", true, real.Count >= 10);
+                Check("local: every shipped map is offered", JObject.Parse(File.ReadAllText(shipped))["maps"].Count(map => map.Value<bool?>("enabled") != false), real.Count);
                 foreach (string set in LocalGame.Sets) Check("local: shipped maps for \"" + set + "\"", true, LocalGame.Chosen(real, LocalGame.AnyMap, set).Count > 0);
             }
 
-            var all = new List<string> { "santos@line", "recife@line" };
+            List<LocalGame.Arena> all = Named("santos@line", "recife@line");
             var mine = new LocalGame.Choices { Bots = false, Password = "secret" };
             string game = LocalGame.Config(mine, "Ana", 27980, all);
             Check("local: listens on this computer and its network, with or without one", "0.0.0.0", Setting(game, "bind"));
@@ -288,13 +296,13 @@ namespace Promod.Client
             // The server.cfg: still never on a master, whatever a box or the file says.
             string text = "x\nurls = http://master.navalpromod.org\n[master] ; #";
             var evil = new LocalGame.Choices { Rules = new JObject(new JProperty("server", new JObject(new JProperty("name", text), new JProperty("motd", text), new JProperty("networks", text)))) };
-            string file = LocalGame.Config(evil, "Ana", 27960, new List<string> { "santos@line" }, draft);
+            string file = LocalGame.Config(evil, "Ana", 27960, Named("santos@line"), draft);
             Check("rules: one master section", 1, Regex.Matches(file, @"^\[master\]", RegexOptions.Multiline).Count);
             Check("rules: no master, ever", "", string.Join("|", Regex.Matches(file, @"^urls *=(.*)$", RegexOptions.Multiline).Cast<Match>().Select(match_ => match_.Groups[1].Value.Trim())));
             Check("rules: joins still from networks only", "on", Setting(file, "network_only"));
             Check("rules: server options alone need no ruleset", null, Setting(file, "rulesets"));
-            Check("rules: changed rules are read from beside it", "rulesets", Setting(LocalGame.Config(choices, "Ana", 27960, new List<string> { "santos@line" }, draft), "rulesets"));
-            Check("rules: from the chosen base", "match", Setting(LocalGame.Config(choices, "Ana", 27960, new List<string> { "santos@line" }, draft), "ruleset"));
+            Check("rules: changed rules are read from beside it", "rulesets", Setting(LocalGame.Config(choices, "Ana", 27960, Named("santos@line"), draft), "rulesets"));
+            Check("rules: from the chosen base", "match", Setting(LocalGame.Config(choices, "Ana", 27960, Named("santos@line"), draft), "ruleset"));
 
             // Hamachi, Radmin and the like.
             Check("vpn: Hamachi", true, LocalGame.IsVpn("Ethernet 3", IPAddress.Parse("25.1.2.3")));
@@ -382,15 +390,15 @@ namespace Promod.Client
             var choices = new LocalGame.Choices();
             choices.Load(File.ReadAllText(args[1]));
             JObject draft = Shipped("data", "draft_rules.json");
-            Console.Write(new JObject(new JProperty("config", LocalGame.Config(choices, "Ana", int.Parse(args[2]), args[3].Split(',').ToList(), draft)),
-                new JProperty("checkFolder", LocalGame.CheckFolder), new JProperty("checkConfig", LocalGame.Config(choices, "check", LocalGame.FirstPort, args[3].Split(',').ToList(), draft, true)), new JProperty("kept", choices.Rules),
+            Console.Write(new JObject(new JProperty("config", LocalGame.Config(choices, "Ana", int.Parse(args[2]), Named(args[3].Split(',')), draft)),
+                new JProperty("checkFolder", LocalGame.CheckFolder), new JProperty("checkConfig", LocalGame.Config(choices, "check", LocalGame.FirstPort, Named(args[3].Split(',')), draft, true)), new JProperty("kept", choices.Rules),
                 new JProperty("ruleset", LocalGame.OwnRules(choices) ? LocalRules.Document(Shipped("rulesets", choices.Base, "ruleset.json"), choices.Rules, draft) : null)));
         }
 
         // promod-client-tests --local-config bots|nobots PORT PASSWORD MAP: for e2e_local.py.
         private static void PrintLocalConfig(string[] args)
         {
-            Console.Write(LocalGame.Config(new LocalGame.Choices { Bots = args[1] == "bots", Password = args[3] }, "Ana", int.Parse(args[2]), new List<string> { args[4] }));
+            Console.Write(LocalGame.Config(new LocalGame.Choices { Bots = args[1] == "bots", Password = args[3] }, "Ana", int.Parse(args[2]), Named(args[4])));
         }
     }
 }

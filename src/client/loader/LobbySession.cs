@@ -35,6 +35,7 @@ namespace Promod.Client
         public string Token { get; private set; }
         public string Name { get; private set; }
         public string ArenaSha { get; private set; }
+        public JToken LandWanted { get; private set; }   // the arena pieces the server lacks (LandSender)
         public JObject State { get; private set; }   // the last lobby state
         public string Error = string.Empty;          // shown in the lobby
 
@@ -47,7 +48,9 @@ namespace Promod.Client
         // loadouts learn only what that call asked for (Profile.Learn).
         public Action<JObject, JObject> EquipmentReplied;
         public Action<string> Ended;             // the server ended the session (why)
+        public Func<JObject> DemoSeal;           // the recording's seal, when it is time to say it (DemoRecorder)
 
+        private string notice;     // what the last lobby state said is wrong
         private bool busy;
         // Actions wait here, in order, while a call is out. A newer action of the
         // same kind (and ship) takes its older one's place: the last pick, fit or
@@ -70,7 +73,8 @@ namespace Promod.Client
             error = null;
             try { body = Limits.ParseObject(text); }
             catch (Exception) { error = "HTTP " + status; }
-            if (body != null && body.Value<bool?>("ok") == false)
+            JValue ok = body != null ? body["ok"] as JValue : null;
+            if (ok != null && ok.Type == JTokenType.Boolean && !(bool)ok)
                 error = Limits.Cut(Lang.Server(TextOf(body["errorId"]), body["errorArgs"] as JArray, TextOf(body["error"])), Limits.MaxMessage) ?? ("HTTP " + status);
         }
 
@@ -116,13 +120,16 @@ namespace Promod.Client
                     done(error);
                     return;
                 }
+                string token = TextOf(reply["token"]), known = TextOf(reply["name"]);
+                if (!ValidToken(token)) { done(Lang.T("connection.unreadable_answer")); return; }
                 Url = url;
                 Address = address;
-                Token = reply.Value<string>("token");
-                Name = reply.Value<string>("name");
+                Token = token;
+                Name = PlainText(known) && known.Length <= MostName ? known : body.Value<string>("name");
                 ArenaSha = ArenaPackName(reply["arenaPack"]);
+                LandWanted = reply["landWanted"];
                 State = null;
-                Error = string.Empty;
+                Error = string.Empty; notice = null;
                 enteredSeq = 0;
                 careers = new SlotCareers();
                 nextPoll = 0;
@@ -130,6 +137,24 @@ namespace Promod.Client
                 queued.Clear();
                 done(null);
             });
+        }
+
+        // The session's token goes into a header of every call: visible ASCII
+        // (the lobby's own is 32 letters, digits, - and _).
+        public const int MostToken = 256, MostName = 64;
+        public static bool ValidToken(string token)
+        {
+            if (string.IsNullOrEmpty(token) || token.Length > MostToken) return false;
+            foreach (char c in token) if (c <= ' ' || c > '~') return false;
+            return true;
+        }
+
+        // Some text, with no control characters.
+        private static bool PlainText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (char c in text) if (char.IsControl(c)) return false;
+            return true;
         }
 
         // The join's "arenaPack": a sha256 in lower-case hex, used as a file
@@ -229,7 +254,7 @@ namespace Promod.Client
             // A refused fit (an error, ok:false) is not learnt.
             public void Answered(JObject asked, JObject reply, string error)
             {
-                if (error == null && reply != null && reply["equipment"] != null && Late != null) Late(LobbyState.CleanInPlace(reply), asked);
+                if (error == null && reply != null && reply["equipment"] != null && Late != null) Late(LobbyShape.Fit(LobbyState.CleanInPlace(reply)), asked);
             }
         }
 
@@ -240,7 +265,7 @@ namespace Promod.Client
             JObject battle = State != null ? State["battle"] as JObject : null;
             if (battle == null) return null;
             JValue seq = battle["seq"] as JValue;
-            if (seq == null || seq.Type != JTokenType.Integer || (long)seq <= enteredSeq || (long)seq > int.MaxValue) return null;
+            if (!Limits.IsWhole(seq) || (long)seq <= enteredSeq || (long)seq > int.MaxValue) return null;
             string why = BadTicket(battle, LobbyHost(Url));
             if (why == null) return battle;
             if (refusedSeq != (long)seq)
@@ -311,7 +336,7 @@ namespace Promod.Client
                 if (value != null && value.Type != JTokenType.Null && !PlainName(TextOf(value))) return "bad " + key;
             }
             JValue port = battle["port"] as JValue;
-            if (port == null || port.Type != JTokenType.Integer || (long)port < 1 || (long)port > 65535) return "bad battle port";
+            if (!Limits.IsWhole(port) || (long)port < 1 || (long)port > 65535) return "bad battle port";
             // The seat's join token, which the battle server requires (lobby battle.cpp seat_token): hex.
             JToken joinToken = battle["joinToken"];
             if (joinToken != null && joinToken.Type != JTokenType.Null)
@@ -325,11 +350,14 @@ namespace Promod.Client
                 if (value != null && value.Type != JTokenType.Null && (TextOf(value) == null || TextOf(value).Length > Limits.MaxText))
                     return "bad " + key;
             }
+            // The captain's name in the game: the join puts a token after a control character.
+            string called = TextOf(battle["name"]);
+            if (!string.IsNullOrEmpty(called) && !PlainText(called)) return "bad name";
             JArray centre = battle["terrainCentre"] as JArray;
             if (centre != null && centre.Count == 2)
                 foreach (JToken axis in centre)
                 {
-                    if (axis.Type != JTokenType.Integer && axis.Type != JTokenType.Float) return "bad terrain centre";
+                    if (!Limits.IsWhole(axis) && axis.Type != JTokenType.Float) return "bad terrain centre";
                     double value = axis.Value<double>();
                     if (double.IsNaN(value) || double.IsInfinity(value) || Math.Abs(value) > 1e7) return "bad terrain centre";
                 }
@@ -397,6 +425,8 @@ namespace Promod.Client
             nextPoll = now() + (phase == "active" ? 2.0 : phase.StartsWith("draft", StringComparison.Ordinal) || phase == "loadout" ? 0.75 : 1.0);
             string sent = Token;
             data["careers"] = careers.Key;
+            JObject demo = DemoSeal != null ? DemoSeal() : null;
+            if (demo != null) data["demo"] = demo; else data.Remove("demo");
             post(Url + "/promod/call", data, Token, delegate(JObject reply, string error, int status)
             {
                 if (sent != Token)   // an older session's answer
@@ -451,7 +481,8 @@ namespace Promod.Client
                     if (Failed != null) Failed(error);
                     return;
                 }
-                reply = LobbyState.CleanInPlace(reply);   // just parsed and ours: cut in place, not copied every poll
+                // Just parsed and ours: cut and fitted in place, not copied every poll.
+                reply = LobbyShape.Fit(LobbyState.CleanInPlace(reply));
                 if (reply["equipment"] != null)
                 {
                     if (EquipmentReplied != null) EquipmentReplied(reply, data);
@@ -460,7 +491,10 @@ namespace Promod.Client
                 careers.Fill(reply);
                 State = reply;
                 string failure = Limits.Cut(Lang.Server(TextOf(reply["errorId"]), reply["errorArgs"] as JArray, TextOf(reply["error"])), Limits.MaxMessage);
+                // Its notice goes when it is over; anything else shown stays until the next action.
                 if (!string.IsNullOrEmpty(failure)) Error = failure;
+                else if (!string.IsNullOrEmpty(notice) && Error == notice) Error = string.Empty;
+                notice = failure;
                 if (StateReplied != null) StateReplied(reply);
             });
         }
@@ -472,6 +506,7 @@ namespace Promod.Client
     internal sealed class SlotCareers
     {
         private const int MostKey = 100;
+        public const int MostHeld = 4 * LobbyState.MaxSlots;   // names; a server that changes them on every poll holds no more
         private readonly Dictionary<string, JToken> held = new Dictionary<string, JToken>();
         public string Key = string.Empty;   // empty: none held, send them
 
@@ -494,7 +529,7 @@ namespace Promod.Client
                 else if (held.TryGetValue((string)name, out kept)) row["career"] = kept.DeepClone();
                 else all = false;
             }
-            if (!all) { held.Clear(); Key = string.Empty; }   // one is missing: the next answer has them all
+            if (!all || held.Count > MostHeld) { held.Clear(); Key = string.Empty; }   // one is missing, or too many: the next answer has them all
         }
     }
 
@@ -521,10 +556,12 @@ namespace Promod.Client
 
     internal static class Version
     {
-        public const string Text = "0.1.2";
+        public const string Text = "0.1.3";
         // 3: the join's "key" is the per-server key (Rules.ServerKey), not the profile's.
         // 4: from 0.1.2. 0.1.1 and 0.1.2 don't play together: each side is told to update.
-        public const int Protocol = 4;
+        // 5: from 0.1.3. Helm messages report where the guns point (AimReport). A battle
+        // server holds the shots of a client that does not to straight ahead.
+        public const int Protocol = 5;
 
         // Why a server can't be joined from this client, or null.
         public static string Incompatible(JObject info, string gameBuild)

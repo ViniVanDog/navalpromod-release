@@ -23,9 +23,12 @@
 #include "promod_clock.h"
 #include "promod_engagement.h"
 #include "battle_guard.h"
+#include "captain_guns.h"
 #include "battle_log.h"
 #include "file_snapshot.h"
 #include "keep_in_order.h"
+#include "battle_demo.h"
+#include "common/shot_luck.h"
 #include "result_writer.h"
 #include "instance_message.h"
 
@@ -349,6 +352,8 @@ struct Config {
     // Who fights, written by the open-world backend or the dev launcher
     // (see parse_roster). Required: the listener never picks ships itself.
     std::string roster;
+    // Promod: the lobby's order to record a round (battle_demo.h); empty: none are.
+    std::string demo_order;
     std::string database = "Database";
     std::string ship_data = "extracted/ships";
     // The client's combat tables (tools/prefab_extract/extract_combat_data.py).
@@ -380,6 +385,8 @@ struct Config {
     std::string nostalgia_table_path;
     std::string write_nostalgia_table;   // --write-nostalgia-table OUT, then exit
     bool check_nostalgia_table = false;  // database path vs table, every hull
+    std::string check_shots;             // --check-shots FILE: where recorded balls fell in their spread, then exit
+    bool describe_ships = false;         // --describe-ships: what the roster's ships may do, then exit
     std::shared_ptr<const naval::NostalgiaTable> nostalgia;
     // Tester trims of the NOSTALGIA profile (1 = retired values): heel angle
     // and the speed sails are raised and lowered.
@@ -503,6 +510,19 @@ naval::YardState auto_trimmed_yards(const naval::ShipModel& model, float wind_an
 // One server-authoritative ship in this instance. Ship zero is always the
 // locally owned player (and therefore retains kLocalShipSceneId semantics);
 // later ships are replicated observers such as the stationary target.
+// Where a captain's guns can point (take_aim_report).
+struct GunAim {
+    naval::guard::CaptainGuns guns;  // a captain's, from their reports
+    naval::guard::GunSpread spread;
+    // Each side's traverse speed, worked out at first use: the client reads
+    // its own once, when the ship is made. Negative: not yet.
+    std::array<float, naval::guard::CaptainGuns::kSides> speed{-1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    // The ammunition a side had before its last change, and until when a shot
+    // may still be aimed with it: the client changes once the server says so.
+    std::array<const naval::ProjectileType*, naval::guard::CaptainGuns::kSides> ammo_before{};
+    std::array<float, naval::guard::CaptainGuns::kSides> ammo_until{};
+};
+
 // What the server last accepted for one side's fire zone (see enforce_aim).
 struct AimTrack {
     bool known = false;
@@ -513,6 +533,7 @@ struct AimTrack {
 
 struct BattleShip {
     std::int32_t scene_id = 0;
+    std::shared_ptr<const naval::Muzzles> muzzles;  // where its captain's range is measured from
     // CheckLandCollision this step: drive cut, helm +30 % (battle_terrain.h).
     bool grounded = false;
     std::string player_name;
@@ -600,6 +621,8 @@ struct BattleShip {
     // Per model.sections: hit points (the MAST module attribute the section
     // names, as BaseShip.Init reads it) and whether it has fallen.
     std::vector<float> section_hp;
+    bool masts_dirty = false;
+    float shown_masts = 1.0f;  // the share of the masts others were last told (shown_section_hp)
     std::vector<bool> section_down;
     // Leaks and water (flooding.h); the parameters come from its modules.
     naval::FloodingParams flood_params;
@@ -651,6 +674,7 @@ struct BattleShip {
     float crew_shock_damage = 0.0f;
     // Per SIDE (front, right, left, back, central): the last accepted aim.
     std::array<AimTrack, 5> aim{};
+    GunAim gun_aim;
     float crew_shock_window_started = -1.0f;
     // Surrender: when it completes (-1 none) and whether the colours are struck.
     float surrender_at = -1.0f;
@@ -735,9 +759,11 @@ struct BattleShip {
     // When the crew focus last changed (-1 never): one change per wait
     // (naval::guard::crew_focus_change_allowed).
     float crew_focus_changed_at = -1.0f;
+    float single_shot_due = 0.0f;  // naval::guard::single_shot_allowed
     // Aim accuracy (a player stat): for each of this captain's FIREs at an
     // enemy, how far its aim lay from the server's ideal shot, over the range.
     std::vector<float> aim_gaps;
+    std::vector<naval::guard::AimMiss> aim_misses;  // the same, but not the broadside keys' (naval::guard::too_perfect)
     // DEPOWER_SAILS toggles it: the non-rotating sails (jibs, staysails) are
     // furled (BaseShip.SetSailLevel with isDepowerState).
     bool depower_sails = false;
@@ -1102,6 +1128,7 @@ void prepare_ship(BattleShip& ship, const naval::CombatTables& tables, const nav
     ship.fire = naval::FireState{};
     ship.fire_sent = 0;
     ship.aim = {};
+    ship.gun_aim = {};
     // Sailing (6) and Gunnery (7) start enabled.  The other two priorities
     // remain opt-in.  Current HP is the authoritative active flag in the
     // ShipInstance sent during spawn.
@@ -1113,7 +1140,9 @@ void prepare_ship(BattleShip& ship, const naval::CombatTables& tables, const nav
     ship.crew_focus = 1u | 2u;
     sync_crew_skills(ship);
     ship.crew_focus_changed_at = -1.0f;
+    ship.single_shot_due = 0.0f;
     ship.aim_gaps.clear();
+    ship.aim_misses.clear();
     ship.repairs = naval::RepairState{};
     ship.repair_status = 0;
     const naval::ModuleSlot* crew = naval::find_module(ship.loadout, "CREW");
@@ -1250,6 +1279,8 @@ bool load_battle_ship(const std::string& database, const std::string& ship_data,
     ship.yards = naval::YardState{};
     ship.internal.clear();
     if (!combat_data.empty()) {
+        ship.muzzles = naval::load_muzzles(combat_data, error);
+        if (ship.muzzles == nullptr) return false;
         std::string internal_error;
         if (!naval::load_internal_colliders(combat_data, loadout.visual_name, ship.internal,
                                             internal_error) &&
@@ -1582,13 +1613,14 @@ CannonProfile cannon_profile_for_module(const BattleShip& ship, const naval::Mod
 // cannon type scales firepower, forward fly time and loss, and gravity; the
 // projectile's reloadMultiplier scales the reload
 // (WeaponManager.LoadDeckProjectileDependentParameters / LoadDeckReloadParameters).
-CannonProfile deck_cannon_profile(const BattleShip& ship, std::size_t deck) {
+// `loaded`: with this projectile instead.
+CannonProfile deck_cannon_profile(const BattleShip& ship, std::size_t deck, const naval::ProjectileType* loaded = nullptr) {
     const naval::ModuleSlot* module = armed_deck_module(ship, ship.model.decks[deck]);
     if (module == nullptr) {
         return CannonProfile{};
     }
     CannonProfile result = cannon_profile_for_module(ship, *module);
-    const naval::ProjectileType* ammo = deck < ship.deck_ammo.size() ? ship.deck_ammo[deck] : nullptr;
+    const naval::ProjectileType* ammo = loaded != nullptr ? loaded : deck < ship.deck_ammo.size() ? ship.deck_ammo[deck] : nullptr;
     if (ammo != nullptr) {
         if (const naval::ProjectileTrajectory* trajectory = ammo->trajectory_for(module->cannon_type)) {
             const float base_firepower = naval::slot_attribute_or(
@@ -1856,11 +1888,80 @@ std::vector<unsigned char> make_ship_context(const naval::ShipLoadout& loadout,
 // (ShipWeaponPanelUUI.InitSkills) and attribute subscribers.
 // `synced` holds what the clients last got; empty means send every module.
 // Returns an empty vector when nothing changed.
-// A repair kit (REPAIR_*): its CurrentHp is the uses left, which only the
-// ship's own captain is shown. Other clients get the kit as it spawned, so a
-// modified client cannot tell when an enemy has used its last repair.
+// What only the ship's own captain is shown: a repair kit's uses left
+// (REPAIR_*), the crew focus with its sailors (CREW_SKILL_*,
+// sync_crew_skills) and the water in the hull (STRUCTURE, the compass's
+// gauge: with_water_gauge). The stock game shows none of it on another ship,
+// so other clients keep it as at spawn.
+bool crew_skill_module(const naval::ModuleSlot& module) {
+    return module.slot_name.rfind("CREW_SKILL_", 0) == 0;
+}
+bool water_gauge_module(const naval::ModuleSlot& module) { return module.slot_name == "STRUCTURE"; }
 bool owner_only_module(const naval::ModuleSlot& module) {
-    return module.slot_name.rfind("REPAIR_", 0) == 0;
+    return module.slot_name.rfind("REPAIR_", 0) == 0 || crew_skill_module(module) || water_gauge_module(module);
+}
+
+// Who a ship's details are written for.
+enum class Viewer {
+    Captain,    // their own ship: everything
+    Spectator,  // aboard, watching: as Other, with the water gauge their compass shows
+    Other,      // everyone else
+};
+
+// A module's hit points as other captains get them: the same part of the
+// whole, out of what the plain hull has. The stock game shows them only as
+// bars and percentages. The crew is shown as a number, so it stays exact.
+std::array<float, 2> shown_hp(const naval::ModuleSlot& module, float current_hp) {
+    if (module.plain_base_hp <= 0.0f || module.base_hp <= 0.0f || module.slot_name == "CREW") {
+        return {module.base_hp, current_hp};
+    }
+    return {module.plain_base_hp, current_hp / module.base_hp * module.plain_base_hp};
+}
+
+// The effects of upgrades, books, woods and perks that another captain's
+// game needs, by what reads them: each FIRE is drawn from the shooter's gun
+// data (WeaponManager: spread, the zone's angle limit, the mortar and
+// carronade perks), and a ball that bounces is drawn from its penetration
+// and the hull's thickness and wood (ClientDamageSystem). Each is one total,
+// never the item it came from. Everything else (reload, speed, turning,
+// repairs, crew, damage, ...) stays on the server.
+bool shown_ship_effect(std::string_view attribute) {
+    return attribute == "FIREZONE_MAX_HORIZONTAL_ANGLE" || attribute == "PERK_MORTAR_DISPERSION_MODIFIER" ||
+        attribute == "PERK_CARRONADE_DISPERSION_MODIFIER" || attribute == "SHIP_MATERIAL";
+}
+bool shown_slot_effect(std::string_view attribute) {
+    return attribute == "CANNON_DISPERSION_PER100M" || attribute == "CANNON_DISPERSION_VERTICAL_PER100M" ||
+        attribute == "CANNON_BASIC_PENETRATION" || attribute == "ARMOR_THICKNESS" ||
+        attribute == "ARMOR_BONUS_THICKNESS";
+}
+
+naval::ShipModifiers shown_modifiers(const naval::ShipModifiers& modifiers) {
+    naval::ShipModifiers shown;
+    for (const auto& entry : modifiers.external_ship) {
+        if (shown_ship_effect(entry.first)) shown.external_ship.insert(entry);
+    }
+    for (const auto& entry : modifiers.external_slot) {
+        if (shown_slot_effect(entry.first.second)) shown.external_slot.insert(entry);
+    }
+    return shown;
+}
+
+// The modules as every other client gets them: full kits, a dry hull, the
+// focus every ship starts with (Sailing and Gunnery) with no sailor counts,
+// and hit points out of the plain hull's.
+void hide_ship_details(naval::ShipLoadout& loadout, bool keep_water_gauge) {
+    for (auto& module : loadout.modules) {
+        if (crew_skill_module(module)) {
+            module.base_hp = 1.0f;
+            module.current_hp = module.slot_name == "CREW_SKILL_1" || module.slot_name == "CREW_SKILL_2" ? 1.0f : 0.0f;
+        } else if (owner_only_module(module) && !(keep_water_gauge && water_gauge_module(module))) {
+            module.current_hp = module.base_hp;
+        }
+        const auto hp = shown_hp(module, module.current_hp);
+        module.base_hp = hp[0];
+        module.current_hp = hp[1];
+        module.plain_base_hp = 0.0f;
+    }
 }
 
 // One module's CurrentHp as the clients are to get it, in place of the
@@ -1870,42 +1971,41 @@ struct ShownHp {
     float current_hp = 0.0f;
 };
 
-// `public_out`, when given, gets the same delta without the owner-only
-// modules, for every other client (empty when only those changed).
+// `public_out`, when given, gets the same delta for every other client:
+// without the owner-only modules (empty when only those changed) and with
+// shown_hp. `spectator_out` is that delta and the water gauge.
 std::vector<unsigned char> make_ship_hp_delta(const naval::ShipLoadout& loadout,
                                               std::vector<std::array<float, 2>>& synced, std::int32_t stamp,
                                               std::vector<unsigned char>* public_out = nullptr,
-                                              ShownHp shown_hp = {}) {
+                                              ShownHp gauge = {},
+                                              std::vector<unsigned char>* spectator_out = nullptr) {
     const bool everything = synced.size() != loadout.modules.size();
     if (everything) synced.assign(loadout.modules.size(), {0.0f, 0.0f});
-    std::vector<unsigned char> result{0, 0};  // partial; no external modules
-    std::vector<unsigned char> shown{0, 0};
-    bool changed = false, shown_changed = false;
+    const std::vector<unsigned char> empty{0, 0};  // partial; no external modules
+    std::vector<unsigned char> result = empty, shown = empty, aboard = empty;
+    const auto append = [stamp](std::vector<unsigned char>& out, std::size_t index, std::array<float, 2> hp) {
+        append_i32(out, static_cast<std::int32_t>(index));
+        append_f32(out, hp[0]);
+        append_f32(out, hp[1]);
+        append_i32(out, stamp);
+    };
     for (std::size_t index = 0; index < loadout.modules.size(); ++index) {
         const auto& module = loadout.modules[index];
-        const float current_hp = index == shown_hp.index ? shown_hp.current_hp : module.current_hp;
+        const float current_hp = index == gauge.index ? gauge.current_hp : module.current_hp;
         if (!everything && synced[index][0] == module.base_hp && synced[index][1] == current_hp) continue;
         synced[index] = {module.base_hp, current_hp};
-        for (auto* out : {&result, owner_only_module(module) ? nullptr : &shown}) {
-            if (out == nullptr) continue;
-            append_i32(*out, static_cast<std::int32_t>(index));
-            append_f32(*out, module.base_hp);
-            append_f32(*out, current_hp);
-            append_i32(*out, stamp);
-        }
-        changed = true;
-        shown_changed = shown_changed || !owner_only_module(module);
+        append(result, index, synced[index]);
+        if (!owner_only_module(module)) append(shown, index, shown_hp(module, current_hp));
+        if (!owner_only_module(module) || water_gauge_module(module)) append(aboard, index, shown_hp(module, current_hp));
     }
-    if (public_out != nullptr) {
-        public_out->clear();
-        if (shown_changed) {
-            append_i32(shown, -1);
-            *public_out = std::move(shown);
-        }
-    }
-    if (!changed) return {};
-    append_i32(result, -1);
-    return result;
+    const auto finished = [&](std::vector<unsigned char>& out) {
+        if (out.size() == empty.size()) return std::vector<unsigned char>{};
+        append_i32(out, -1);
+        return std::move(out);
+    };
+    if (public_out != nullptr) *public_out = finished(shown);
+    if (spectator_out != nullptr) *spectator_out = finished(aboard);
+    return finished(result);
 }
 
 void append_player_info(
@@ -2094,13 +2194,21 @@ naval::ShipLoadout with_water_gauge(const BattleShip& ship) {
     return shown;
 }
 
+// The full ShipInstance of `ship` as `viewer` may see it.
+std::vector<unsigned char> make_shown_ship_context(const BattleShip& ship, Viewer viewer) {
+    naval::ShipLoadout shown = with_water_gauge(ship);
+    if (viewer == Viewer::Captain) return make_ship_context(shown, ship.modifiers);
+    hide_ship_details(shown, viewer == Viewer::Spectator);
+    return make_ship_context(shown, shown_modifiers(ship.modifiers));
+}
+
 std::vector<unsigned char> make_universal_ship_init(
-    const BattleShip& ship, bool is_self_ship) {
+    const BattleShip& ship, Viewer viewer) {
     std::vector<unsigned char> universal;
     universal.push_back(kShipsManager);
     universal.push_back(kShipInit);
     append_dotnet_string(universal, naval::universal_prefab_path(ship.loadout));
-    universal.push_back(is_self_ship ? 1 : 0);
+    universal.push_back(viewer == Viewer::Other ? 0 : 1);  // isSelfControlledShip
     append_i32(universal, ship.scene_id);
     universal.push_back(0);  // uninsured
     append_f32(universal, ship.motion.x);  // Vector3 spawn position
@@ -2112,15 +2220,7 @@ std::vector<unsigned char> make_universal_ship_init(
     append_f32(universal, ship.motion.roll_deg);
     append_f32(universal, 0.0f);  // game time
 
-    // Another captain's ship shows its repair kits as they spawned
-    // (owner_only_module).
-    naval::ShipLoadout shown_loadout = with_water_gauge(ship);
-    if (!is_self_ship) {
-        for (auto& module : shown_loadout.modules) {
-            if (owner_only_module(module)) module.current_hp = module.base_hp;
-        }
-    }
-    const auto context = make_ship_context(shown_loadout, ship.modifiers);
+    const auto context = make_shown_ship_context(ship, viewer);
     append_i32(universal, static_cast<std::int32_t>(context.size()));
     universal.insert(universal.end(), context.begin(), context.end());
 
@@ -2167,7 +2267,10 @@ std::vector<unsigned char> make_universal_ship_additional_update(
             ship.motion.sail_level_percent >= 0.0f ? ship.motion.sail_level_percent
                                                     : static_cast<float>(naval::sail_level_percent(ship.motion.sail)),
             0.0f, 100.0f)));
-        const bool battle_sails = ship.motion.sail == naval::SailState::Battle;
+        // Only once the canvas is there: before that it is the captain's
+        // order, and nobody else is to know it.
+        const bool battle_sails = ship.motion.sail == naval::SailState::Battle &&
+            sail_level == naval::sail_level_percent(naval::SailState::Battle);
         // Low 7 bits: sail level percentage; bit 7: battle-sail state.
         universal.push_back(static_cast<unsigned char>(
             sail_level | (battle_sails ? 0x80 : 0)));
@@ -2269,7 +2372,7 @@ std::vector<unsigned char> make_universal_ship_hq_update(float game_time, const 
 // clock runs on by at most 1.2 game minutes. Below 0 the battle keeps the
 // shared world clock.
 double g_world_hour = -1.0;
-// Promod keeps daylight because a modified client can remove darkness.
+// Promod keeps daylight: everyone sees the same.
 // A world day lasts only kDayRealSeconds, 20 minutes, so
 // a round that let the clock run would pass through night. Two ways:
 //   sweep (default): the clock runs at the world's speed from a random point
@@ -2556,6 +2659,45 @@ std::vector<unsigned char> make_sail_hp_context(int mast, int sail, float curren
     return context;
 }
 
+// What another captain's game is told a sail's or a mast section's hit points
+// are out of, as a part of what they are: 1 without upgrades on them. It
+// measures sails against the init message's base and masts against its own
+// MAST data (shown_modifiers), so both must be the plain hull's (shown_hp).
+float shown_sail_scale(const BattleShip& ship) {
+    const naval::ModuleSlot* sail = naval::find_module(ship.loadout, "SAIL");
+    return sail != nullptr && sail->base_hp > 0.0f ? shown_hp(*sail, sail->base_hp)[1] / sail->base_hp : 1.0f;
+}
+float shown_section_scale(const BattleShip& ship, int section) {
+    const naval::ModuleSlot* mast = naval::find_module(ship.loadout, "MAST");
+    if (mast == nullptr) return 1.0f;
+    const std::string& attribute = ship.model.sections[static_cast<std::size_t>(section)].hp_attribute;
+    const float whole = naval::slot_attribute_or(ship.loadout, ship.modifiers, mast->slot_id, attribute, 0.0f);
+    return whole > 0.0f ? naval::slot_attribute_or(ship.loadout, {}, mast->slot_id, attribute, whole) / whole : 1.0f;
+}
+
+// The hit points of every mast section as other captains get them. The stock
+// game shows a target's masts as one percentage of them all, so each section
+// standing has the same share: which one is about to fall stays with its
+// captain. A fallen one has none, as everyone saw it fall.
+std::vector<float> shown_section_hp(const BattleShip& ship, float& share) {
+    const naval::ModuleSlot* mast = naval::find_module(ship.loadout, "MAST");
+    std::vector<float> shown(ship.model.sections.size(), 0.0f);
+    float whole = 0.0f, standing = 0.0f, left = 0.0f;
+    for (std::size_t section = 0; section < shown.size() && mast != nullptr; ++section) {
+        const float plain = naval::slot_attribute_or(ship.loadout, {}, mast->slot_id,
+                                                     ship.model.sections[section].hp_attribute, 0.0f);
+        whole += plain;
+        left += ship.section_hp[section] * shown_section_scale(ship, static_cast<int>(section));
+        if (ship.section_down[section]) continue;
+        shown[section] = plain;
+        standing += plain;
+    }
+    share = whole > 0.0f ? std::clamp(left / whole, 0.0f, 1.0f) : 1.0f;
+    const float of_standing = standing > 0.0f ? std::clamp(left / standing, 0.0f, 1.0f) : 1.0f;
+    for (float& hp : shown) hp *= of_standing;
+    return shown;
+}
+
 // RepairMessage: the repaired slot and each kit's cooldown left in whole
 // seconds, serialized crew, modules (generic), sails, hull
 // (RepairMessage.Serialize; hull and sails follow the client order).
@@ -2789,6 +2931,43 @@ std::vector<unsigned char> make_mast_hp_context(int mast, int section, float cur
     context.push_back(static_cast<unsigned char>((mast & 7) | ((section & 7) << 3)));
     append_f32(context, current);
     return context;
+}
+
+// What a client that comes aboard mid-battle has missed of a ship's masts, for
+// its SHIP_INIT makes them all whole: SYNC_MAST_HP for sections that are hurt
+// (as `viewer` may see them), then a SECTION_DESTROY for every mast that is
+// down, without the effects of its fall. One a mast, from its lowest fallen
+// section up, as when it falls.
+std::vector<std::vector<unsigned char>> make_masts_so_far(const BattleShip& ship, Viewer viewer) {
+    std::vector<std::vector<unsigned char>> events;
+    const auto& sections = ship.model.sections;
+    float share = 1.0f;
+    const std::vector<float> shown = shown_section_hp(ship, share);
+    const naval::ModuleSlot* mast = naval::find_module(ship.loadout, "MAST");
+    const bool captain = viewer == Viewer::Captain;
+    std::vector<bool> on_fallen(sections.size(), false);  // stood on another that is down
+    for (std::size_t section = 0; section < sections.size(); ++section) {
+        if (ship.section_down[section] && sections[section].above >= 0) {
+            on_fallen[static_cast<std::size_t>(sections[section].above)] = true;
+        }
+        const float whole = mast == nullptr ? 0.0f
+            : naval::slot_attribute_or(ship.loadout, ship.modifiers, mast->slot_id, sections[section].hp_attribute, 0.0f);
+        if (captain ? ship.section_hp[section] >= whole : share > 0.999f) continue;
+        events.push_back(make_universal_ship_event(
+            ship.scene_id, kEventSyncMastHp,
+            make_mast_hp_context(sections[section].mast, sections[section].section,
+                                 captain ? ship.section_hp[section] : shown[section])));
+    }
+    for (std::size_t lowest = 0; lowest < sections.size(); ++lowest) {
+        if (!ship.section_down[lowest] || on_fallen[lowest]) continue;
+        std::vector<unsigned char> destroyed{0};  // playEffects, then section ids
+        for (int index = static_cast<int>(lowest); index >= 0; index = sections[static_cast<std::size_t>(index)].above) {
+            const int id = sections[static_cast<std::size_t>(index)].destruction_id;
+            if (id >= 0) destroyed.push_back(static_cast<unsigned char>(id));
+        }
+        if (destroyed.size() > 1) events.push_back(make_universal_ship_event(ship.scene_id, kEventSectionDestroy, destroyed));
+    }
+    return events;
 }
 
 // ShipFireMessage.Serialize has fixed-width fields: Side, decks, six floats,
@@ -3067,20 +3246,21 @@ naval::FireZoneStats effective_fire_zone(const BattleShip& ship) {
     return stats;
 }
 
-// --- Server-side aim (anti-cheat) ---
+// --- Server-side aim ---
 // The client turns its fire zone at the guns' traverse speed and lets the
-// aim spread settle (FireZone.UpdateZone, UpdateDispersionModifier); both
-// live only in the client, so a modified client could swing instantly or
-// report a settled aim. The server remembers, per side, the angle and spread
-// it accepted and when, and silently rewrites each FIRE to what an honest
-// client could have sent. Honest shots pass unchanged: every bound below is
-// one the client's own rules can never cross.
+// aim spread settle (FireZone.UpdateZone, UpdateDispersionModifier). The
+// server keeps both itself, per side, and holds each FIRE to them. An honest
+// client's shots pass unchanged. Between shots a captain's client reports
+// where its guns point (take_aim_report, CaptainGuns).
 //
 // Allowance for network timing: a shot may reach the server later than the
 // previous one did relative to when they were fired.
 constexpr float kAimJitterSeconds = 0.3f;
 constexpr float kAimTraverseSlack = 1.05f;      // times the traverse speed
 constexpr float kAimTraverseToleranceDeg = 0.25f;
+constexpr float kAmmoChangeSeconds = 2.0f;      // the client may still aim with the old ammunition
+constexpr float kShotAngleSlackDeg = 0.1f;     // a captain's shot against the report before it: rounding
+constexpr float kGunRaiseDegPerS = 10.0f;       // FireZone.zoneVerticalAngleInterpSpeed; an eighth for mortars
 
 struct SideAimStats {
     float traverse_deg_per_s = 0.0f;  // 0: unknown, not limited
@@ -3123,15 +3303,205 @@ float wrapped_degrees(float degrees) {
     return degrees - 180.0f;
 }
 
-// Rewrites a captain's FIRE context (scaled horizontal angle at 19, settle
-// modifier at 23) to what the guns could reach and remembers it.
-void enforce_aim(BattleShip& ship, std::vector<unsigned char>& context, float now) {
+float traverse_speed(BattleShip& ship, unsigned char side) {
+    float& speed = ship.gun_aim.speed[side];
+    if (speed < 0.0f) speed = side_aim_stats(ship, side).traverse_deg_per_s;
+    return speed;
+}
+
+// SHIP_INPUT's aim report (client/loader/AimReport.cs). In the stock content:
+// the `aiming` byte's top bit says there is one and bits 4 to 6 name the side
+// being turned; the i16 is how far, scaled as FIRE's (1 = 90 degrees) times
+// 16000 (the stock client sends the mortars' angle whatever is being aimed);
+// interpolatorTime, which the server has no use for, is the report's own
+// seconds. After the stock content, twelve bytes more:
+//   25 u8  the camera (DemoLook.Camera), with kAimTurning, kAimShot, kAimKeys
+//   26 i16 the guns' height, and 28 i16 the height aimed for (x 360)
+//   30 i16 where the captain looks, off the bow (x 180), and 32 i16 how high (x 360)
+//   34 u16 how high the camera is above the sea, centimetres
+//   36 u8  its field of view, degrees
+constexpr std::size_t kInputContentBytes = 25;
+constexpr std::size_t kAimedInputBytes = 37;
+constexpr unsigned char kAimReported = 0x80;
+constexpr float kAimReportScale = 16000.0f;
+constexpr unsigned char kAimTurning = 0x10;  // the guns follow the look
+constexpr unsigned char kAimShot = 0x20;     // sent just before a shot
+constexpr unsigned char kAimKeys = 0x40;     // the full broadside keys
+constexpr unsigned char kAimUnseen = 0x80;   // the screen did not show the look the guns followed
+constexpr float kAimHeightScale = 360.0f;
+constexpr float kAimYawScale = 180.0f;
+enum class AimCamera : unsigned char { None, Free, AimingFree, Firing, Aiming, Mortar, Spyglass, Death, Flying };
+
+struct AimReport {
+    unsigned char side = 0;
+    float angle_deg = 0.0f;
+    float sent = 0.0f;
+    AimCamera camera = AimCamera::None;
+    bool turning = false, shot = false, keys = false;
+    float up_deg = 0.0f, up_wanted_deg = 0.0f;
+    float look_deg = 0.0f, look_up_deg = 0.0f;  // off the bow to starboard, and above the horizon
+    float camera_height = 0.0f;
+};
+
+bool decode_aim_report(const ReceivedUniversal& received, AimReport& report) {
+    if (received.content_length != kAimedInputBytes) return false;
+    const unsigned char* data = received.content;
+    const auto i16 = [&](std::size_t at) { return static_cast<float>(static_cast<std::int16_t>(data[at] | data[at + 1] << 8)); };
+    report.side = (data[14] >> 4) & 7;
+    const unsigned char camera = data[25] & 0x0f;
+    if (!(data[14] & kAimReported) || report.side >= naval::guard::CaptainGuns::kSides ||
+        camera > static_cast<unsigned char>(AimCamera::Flying)) return false;
+    report.angle_deg = i16(23) / kAimReportScale * 90.0f;
+    report.sent = read_f32(data + 19);
+    report.camera = static_cast<AimCamera>(camera);
+    // Guns follow what the captain sees, nothing else.
+    report.turning = (data[25] & kAimTurning) != 0 && (data[25] & kAimUnseen) == 0;
+    report.shot = data[25] & kAimShot;
+    report.keys = data[25] & kAimKeys;
+    report.up_deg = i16(26) / kAimHeightScale;
+    report.up_wanted_deg = i16(28) / kAimHeightScale;
+    report.look_deg = i16(30) / kAimYawScale;
+    report.look_up_deg = i16(32) / kAimHeightScale;
+    report.camera_height = static_cast<float>(data[34] | data[35] << 8) * 0.01f;
+    return std::isfinite(report.sent);
+}
+
+float within_zone(const naval::FireZoneStats& zone, unsigned char side, float angle_deg) {
+    const float limit = zone_angle_limit_degrees(zone, side);
+    return side == 4 ? wrapped_degrees(angle_deg) : std::clamp(angle_deg, -limit, limit);
+}
+
+// The deck a side is aimed with (WeaponManager.RecalculateMainDeckIndices):
+// the fastest guns, the higher ones between equals. -1: none.
+int aiming_deck(const BattleShip& ship, unsigned char side, const naval::ProjectileType* ammo, naval::guard::ZoneGuns& guns);
+
+// How far that side stands up from the sea, degrees, as the game adds it to
+// what its guns can do (BaseShipController.UpdateDecksAimingAnglesShipRoll).
+float side_heel(const BattleShip& ship, unsigned char side);
+
+// What the side's guns can be raised and lowered to, heel included.
+struct GunLimits { float bottom = -90.0f, top = 90.0f; };
+GunLimits gun_limits(const BattleShip& ship, unsigned char side, int deck) {
+    static const std::string top_angle = "CANNON_MIN_ANGLE", bottom_angle = "CANNON_MAX_ANGLE";
+    const naval::ModuleSlot* module = deck < 0 ? nullptr : armed_deck_module(ship, ship.model.decks[static_cast<std::size_t>(deck)]);
+    if (module == nullptr) return {};
+    const float heel = side_heel(ship, side);
+    return {heel - naval::slot_attribute_or(ship.loadout, ship.modifiers, module->slot_id, bottom_angle, 90.0f),
+            heel + naval::slot_attribute_or(ship.loadout, ship.modifiers, module->slot_id, top_angle, 90.0f)};
+}
+
+// What the guns turn to for a captain who looks there (ClientShipInput.
+// UpdateCamera): the aiming view's own direction, its height drawn 1.5 times
+// as steep above the horizon and measured to the sea under the crosshair
+// below it; the firing view points straight out and a little up. The height
+// comes from the client's exact figures, held to `slack` degrees of the
+// server's, whose ship may be a wave apart.
+constexpr float kAimHudScale = 1.5f;
+constexpr float kAimHeightSlackDeg = 0.02f;    // the arithmetic and the rounding
+constexpr float kAimHeelSlackDeg = 1.5f;       // where the ship's heel comes in
+constexpr float kAimCameraSlackMetres = 1.0f;  // the camera's height, over the waves
+
+naval::guard::CaptainGuns::Aim aim_for_look(const BattleShip& ship, const AimReport& report) {
+    static constexpr float kSideYaw[] = {0.0f, 90.0f, -90.0f, 180.0f, 90.0f};
+    naval::guard::ZoneGuns guns;
+    const int index = aiming_deck(ship, report.side, nullptr, guns);
+    const GunLimits limits = gun_limits(ship, report.side, index);
+    const float wanted = report.up_wanted_deg;
+    if (report.camera == AimCamera::Firing || report.camera == AimCamera::Flying) {
+        const float up = limits.bottom + (limits.top - limits.bottom) * 0.3f;
+        return {0.0f, index < 0 ? wanted : std::clamp(wanted, up - kAimHeelSlackDeg, up + kAimHeelSlackDeg)};
+    }
+    const float across = within_zone(effective_fire_zone(ship), report.side, -wrapped_degrees(report.look_deg - kSideYaw[report.side]));
+    if (index < 0) return {across, wanted};
+    const float down = -report.look_up_deg * 3.14159265358979323846f / 180.0f;
+    if (report.camera == AimCamera::Mortar) {
+        // Where the crosshair meets the sea, at the steeper of the two heights
+        // that reach it (Ballistic.GetHigherAngle).
+        const float reach = down > 1e-4f ? report.camera_height / std::tan(down) : 0.0f;
+        const double power = guns.speed * guns.speed, g = guns.gravity;
+        const double far = std::min<double>(reach, std::sqrt(std::max(0.0, power * power - 2.0 * g * guns.altitude * power)) / std::fabs(g));
+        const double half = g * far * far / (2.0 * power);
+        float up = limits.top;
+        if (std::fabs(half) > 1e-5) {
+            up = static_cast<float>(std::atan((-far - std::sqrt(std::max(0.0, far * far - 4.0 * half * (guns.altitude + half)))) / (2.0 * half)) *
+                                    180.0 / 3.14159265358979323846);
+            up = std::clamp(up, limits.bottom, std::max(limits.bottom, limits.top));
+        }
+        return {across, std::clamp(wanted, up - kAimHeelSlackDeg, up + kAimHeelSlackDeg)};
+    }
+    if (report.look_up_deg >= 0.0f) {
+        const float up = report.look_up_deg / kAimHudScale;
+        return {across, std::clamp(wanted, up - kAimHeightSlackDeg, up + kAimHeightSlackDeg)};
+    }
+    const auto& deck = ship.model.decks[static_cast<std::size_t>(index)];
+    const Vec3 camera{deck.aim_x, deck.aim_y, deck.aim_z};
+    const auto gun = [&](std::size_t n) { return Vec3{deck.cannons[n].x, deck.cannons[n].y, deck.cannons[n].z}; };
+    const Vec3 along = normalized(gun(deck.cannons.size() - 1) - gun(0)), off = camera - gun(0);
+    const Vec3 beside = off - along * dot(off, along);
+    const float ours = ship_point_to_world(ship.motion, camera).y;
+    const float height = std::clamp(report.camera_height, ours - kAimCameraSlackMetres, ours + kAimCameraSlackMetres);
+    const float reach = std::max(0.0f, height / std::tan(down) - std::sqrt(dot(beside, beside)));
+    const float up = std::max(static_cast<float>(naval::guard::zone_height_for(guns, reach)), std::min(limits.bottom, 0.0f));
+    return {across, std::clamp(wanted, up - 0.1f, std::min(0.0f, up + 0.1f))};
+}
+
+naval::guard::GunSpread::Rate spread_rate(const BattleShip& ship, unsigned char side) {
+    const SideAimStats stats = side_aim_stats(ship, side);
+    return {stats.settle_speed, stats.settle_per_degree * stats.settle_speed};
+}
+
+void take_aim_report(BattleShip& ship, const AimReport& report, float now) {
+    naval::guard::CaptainGuns::Report taken;
+    taken.side = report.side;
+    taken.guns = {within_zone(effective_fire_zone(ship), report.side, report.angle_deg), report.up_deg};
+    // The guns follow the look in these views and no other.
+    taken.turning = report.turning && (report.camera == AimCamera::Aiming || report.camera == AimCamera::Mortar ||
+                                       report.camera == AimCamera::Firing || report.camera == AimCamera::Flying);
+    if (taken.turning && !report.keys) taken.look = aim_for_look(ship, report);
+    else taken.look.up = ship.gun_aim.guns.last_height();  // the keys put a side to the height last looked for
+    taken.shot = report.shot;
+    taken.keys = report.keys;
+    taken.sent = report.sent;
+    ship.gun_aim.guns.report(taken, {traverse_speed(ship, report.side), report.side == 4 ? kGunRaiseDegPerS * 0.125f : kGunRaiseDegPerS}, now);
+    ship.gun_aim.spread.at(report.side, ship.gun_aim.guns.guns(report.side), spread_rate(ship, report.side), now, report.keys);
+}
+
+// The zone distance a captain's shot may have for guns held at `up` degrees:
+// its own when the game would draw it there, give or take what the report
+// rounds off and the guns' place on the server's hull, else the game's.
+constexpr float kZoneHeightSlackDeg = 0.03f;
+constexpr float kZoneDistanceSlack = 1.0f;  // metres
+float zone_distance_for(const BattleShip& ship, unsigned char side, float up, float claimed, float now) {
+    float best = claimed;
+    float gap = std::numeric_limits<float>::infinity();
+    for (const bool before : {false, true}) {  // the ammunition loaded, and the one just changed from
+        if (before && (side >= ship.gun_aim.ammo_until.size() || now > ship.gun_aim.ammo_until[side] || ship.gun_aim.ammo_before[side] == nullptr)) continue;
+        naval::guard::ZoneGuns guns;
+        if (aiming_deck(ship, side, before ? ship.gun_aim.ammo_before[side] : nullptr, guns) < 0) return claimed;
+        const auto at = [&](float height) {
+            return std::clamp(static_cast<float>(naval::guard::zone_distance_at(guns, height)), kMinZoneDistance, kMaxZoneDistance);
+        };
+        const float a = at(up - kZoneHeightSlackDeg), b = at(up + kZoneHeightSlackDeg);
+        if (std::isfinite(claimed) && claimed >= std::min(a, b) - kZoneDistanceSlack && claimed <= std::max(a, b) + kZoneDistanceSlack) return claimed;
+        const float exact = at(up);
+        if (std::fabs(exact - claimed) < gap || !std::isfinite(claimed)) {
+            gap = std::fabs(exact - claimed);
+            best = exact;
+        }
+    }
+    return best;
+}
+
+// Rewrites a FIRE context (scaled horizontal angle at 19, settle modifier at
+// 23) to what the guns could reach and remembers it. `reported`: a captain's
+// shot, held to their client's aim reports; a bot sends none, so its guns are
+// held to what they turn between its shots.
+void enforce_aim(BattleShip& ship, std::vector<unsigned char>& context, float now, bool reported) {
     const unsigned char side = context[kShipFireSideOffset];
     if (side >= ship.aim.size()) return;
     AimTrack& track = ship.aim[side];
     const naval::FireZoneStats zone = effective_fire_zone(ship);
     const SideAimStats stats = side_aim_stats(ship, side);
-    const float limit = zone_angle_limit_degrees(zone, side);
     // The echoed FIRE goes to every captain: its time and width are the
     // server's to bound too. The time stays the captain's when close.
     const float claimed_time = read_f32(context.data() + 3);
@@ -3145,8 +3515,23 @@ void enforce_aim(BattleShip& ship, std::vector<unsigned char>& context, float no
     }
     const float claimed = read_f32(context.data() + 19) * 90.0f;
     float angle = !std::isfinite(claimed) ? (track.known ? track.angle_deg : 0.0f)
-        : side == 4 ? wrapped_degrees(claimed) : std::clamp(claimed, -limit, limit);
+        : within_zone(zone, side, claimed);
     if (!std::isfinite(angle)) angle = 0.0f;
+    if (reported) {
+        // A captain's shot leaves from where the report before it put the
+        // guns; what the shot itself says is only kept when it agrees.
+        const naval::guard::CaptainGuns::Aim held = ship.gun_aim.guns.shot(side, now);
+        const float off = side == 4 ? wrapped_degrees(angle - held.across) : angle - held.across;
+        if (std::fabs(off) > kShotAngleSlackDeg) angle = held.across;
+        const float asked = read_f32(context.data() + 7);
+        const float distance = zone_distance_for(ship, side, held.up, asked, now);
+        if (distance != asked) {
+            if (read_f32(context.data() + 11) == asked) write_f32(context, 11, distance);  // not locked to 100 or 250 m
+            write_f32(context, 7, distance);
+            LogLine() << "Range rewritten: scene=" << ship.scene_id << " side=" << static_cast<int>(side)
+                      << " " << asked << " m -> " << distance << " m, guns at " << held.up << " degrees\n";
+        }
+    }
     float moved = 0.0f;
     float elapsed = 0.0f;
     if (track.known) {
@@ -3156,7 +3541,7 @@ void enforce_aim(BattleShip& ship, std::vector<unsigned char>& context, float no
         // ClientShipInput.MakeForceFire snaps the zone straight to 0
         // (FireZone.ResetAngles) without raising the spread.
         const bool reset = claimed == 0.0f;
-        if (stats.traverse_deg_per_s > 0.0f && std::fabs(delta) > reach && !reset) {
+        if (!reported && stats.traverse_deg_per_s > 0.0f && std::fabs(delta) > reach && !reset) {
             const float allowed = std::clamp(delta, -reach, reach);
             angle = side == 4 ? wrapped_degrees(track.angle_deg + allowed) : track.angle_deg + allowed;
             moved = reach;
@@ -3171,7 +3556,9 @@ void enforce_aim(BattleShip& ship, std::vector<unsigned char>& context, float no
     // turn first, capped, then the longest settle the time allows.
     const float minimum = std::clamp(1.0f + std::fabs(angle) * zone.dispersion_per_degree, 1.0f, 5.0f);
     float floor_spread = minimum;
-    if (track.known) {
+    if (reported) {
+        floor_spread = std::max(minimum, ship.gun_aim.spread.least(side, spread_rate(ship, side), now));
+    } else if (track.known) {
         const float turned = std::min(track.spread + moved * stats.settle_per_degree * stats.settle_speed,
                                       kGlobalMaxDispersionModifier);
         floor_spread = std::max(minimum, turned - stats.settle_speed * elapsed);
@@ -3198,9 +3585,9 @@ void enforce_aim(BattleShip& ship, std::vector<unsigned char>& context, float no
     // ResetActiveZoneDispersion, the side's spread back to its maximum, so
     // the aim must settle again (0.3 per second, about 6.7 s). The quick-
     // fire keys (MakeForceFire) fire at exactly 0 and keep the spread.
-    // Only finite values are remembered: one bad shot must not disable the
-    // traverse and spread checks for every later one.
+    // Only finite values are remembered.
     const float kept_spread = claimed == 0.0f ? spread : kGlobalMaxDispersionModifier;
+    if (reported && !ship.gun_aim.guns.by_keys()) ship.gun_aim.spread.fired(side);
     track = {true, std::isfinite(angle) ? angle : 0.0f, now,
              std::isfinite(kept_spread) ? kept_spread : kGlobalMaxDispersionModifier};
 }
@@ -3215,6 +3602,11 @@ struct PlannedBullet {
     std::uint8_t shot_index = 0;  // pellet within the gun, WeaponManager ShotIndex
     bool play_separate_audio = false;
     Vec3 ship_space_target;
+    // Where it was aimed and how far from there it may fall, each way: half of
+    // these to either side (--check-shots holds a recorded ball against them).
+    Vec3 aim;
+    Vec3 across;
+    Vec3 along;
 };
 
 // Own-ship half of WeaponManager.CalculateAppropriateFireSoundParameters.
@@ -3389,10 +3781,19 @@ GunSpread gun_spread(const BattleShip& ship, std::size_t deck_index, float zone_
     return {horizontal_spread, range_spread};
 }
 
+// Whose luck a shot draws on (common/shot_luck.h): the round's, for this
+// ship's how manieth shot.
+struct ShotLuck {
+    const naval::luck::Shots& round;
+    int ship;
+    int shot;
+};
+
+// luck: where in its spread each ball falls; none: `random` says.
 std::vector<PlannedBullet> plan_fired_bullets(
     const BattleShip& ship, const std::vector<unsigned char>& fire_context,
     const std::vector<FiredCannon>& fired, float game_time, std::mt19937& random,
-    std::uint16_t& separate_audio_mask) {
+    std::uint16_t& separate_audio_mask, const ShotLuck* luck = nullptr) {
     separate_audio_mask = 0;
     std::uniform_real_distribution<float> unit(0.0f, 1.0f);
     const unsigned char side = fire_context[kShipFireSideOffset];
@@ -3469,14 +3870,24 @@ std::vector<PlannedBullet> plan_fired_bullets(
         const int shots = single ? 1 : std::max(1, module.cannon_bullets_per_shot);
         for (int shot = 0; shot < shots; ++shot) {
             // CalcShipCannonFiringRandomRectanglePoint.
-            const float across = (unit(random) - 0.5f) * horizontal_spread;
-            const float lengthwise = (unit(random) - 0.5f) * range_spread;
+            naval::luck::Draw draw;
+            if (luck != nullptr) {
+                draw = luck->round.ball(luck->ship, luck->shot, gun.deck, gun.cannon, shot);
+            } else {
+                draw.across = unit(random);
+                draw.along = unit(random);
+            }
+            const float across = (draw.across - 0.5f) * horizontal_spread;
+            const float lengthwise = (draw.along - 0.5f) * range_spread;
             const Vec3 target = ellipse_centre + traverse_axis * across + range_axis * lengthwise;
             PlannedBullet bullet;
             bullet.deck = gun.deck;
             bullet.cannon = gun.cannon;
             bullet.shot_index = static_cast<std::uint8_t>(shot);
             bullet.ship_space_target = from_side_space(side, {target.x, 0.0f, target.z});
+            bullet.aim = from_side_space(side, {ellipse_centre.x, 0.0f, ellipse_centre.z});
+            bullet.across = from_side_space(side, traverse_axis * horizontal_spread);
+            bullet.along = from_side_space(side, range_axis * range_spread);
             bullets.push_back(bullet);
             ++per_deck_bullets[gun.deck];
         }
@@ -3797,33 +4208,69 @@ float stepped_shell_height(const CannonProfile& profile, float elevation, float 
 // (BaseShipController.UpdateDecksAimingAnglesShipRoll: broadsides gain the
 // raised side's roll x SHIP_ROLL_ANGLE_AIMING_MODIFIER, chasers the bow's or
 // stern's pitch). The client never aims higher, so a farther zone distance
-// is forged: the shell leaves at the top elevation and falls where the gun
+// is out of reach: the shell leaves at the top elevation and falls where the gun
 // can send it. Half a degree covers the client's smoothed roll.
 // Mortars are not capped (their arcs are steeper than the solver's).
 constexpr float kAimElevationToleranceDeg = 0.5f;
 
 float gun_max_elevation(const BattleShip& ship, std::size_t deck_index) {
     static const std::string top_angle = "CANNON_MIN_ANGLE";
-    static const std::string roll_modifier = "SHIP_ROLL_ANGLE_AIMING_MODIFIER";
     constexpr float kDegrees = 3.14159265358979323846f / 180.0f;
     const auto& deck = ship.model.decks[deck_index];
     const naval::ModuleSlot* module = armed_deck_module(ship, deck);
     if (module == nullptr || deck.side == 4) return 10.0f;
     float top = 0.0f;
     if (!naval::slot_attribute(ship.loadout, ship.modifiers, module->slot_id, top_angle, top)) return 10.0f;
+    return (top + side_heel(ship, deck.side) + kAimElevationToleranceDeg) * kDegrees;
+}
+
+float side_heel(const BattleShip& ship, unsigned char side) {
+    static const std::string roll_modifier = "SHIP_ROLL_ANGLE_AIMING_MODIFIER";
     Vec3 outward{0.0f, 0.0f, 0.0f};
-    switch (deck.side) {
+    switch (side) {
         case 0: outward = {0.0f, 0.0f, 1.0f}; break;
         case 1: outward = {1.0f, 0.0f, 0.0f}; break;
         case 2: outward = {-1.0f, 0.0f, 0.0f}; break;
-        default: outward = {0.0f, 0.0f, -1.0f}; break;
+        case 3: outward = {0.0f, 0.0f, -1.0f}; break;
+        default: return 0.0f;
     }
     const float rise = ship_point_to_world(ship.motion, outward).y - ship_point_to_world(ship.motion, {}).y;
-    float heel = std::asin(std::clamp(rise, -1.0f, 1.0f)) / kDegrees;
-    if (deck.side == 1 || deck.side == 2) {
-        heel *= naval::ship_attribute_or(ship.loadout, ship.modifiers, roll_modifier, 0.0f);
+    const float heel = std::asin(std::clamp(rise, -1.0f, 1.0f)) * 180.0f / 3.14159265358979323846f;
+    return side == 1 || side == 2 ? heel * naval::ship_attribute_or(ship.loadout, ship.modifiers, roll_modifier, 0.0f) : heel;
+}
+
+// The client counts the rules' gunnery trims, sent as slot modifiers, into the
+// flight time it aims with; cannon_profile_for_module does not. This is the
+// client's figure over the server's.
+float client_flight_ratio(const BattleShip& ship, const naval::ModuleSlot& module) {
+    static const std::string fly_time = "CANNON_FORWARD_FLY_TIME";
+    static const int index = naval::attribute_index(fly_time.c_str());
+    float trim = 0.0f;
+    for (const auto& modifier : ship.loadout.slot_modifiers) {
+        if (modifier.slot_id == module.slot_id && modifier.attribute_id == index) trim = modifier.relative;
     }
-    return (top + heel + kAimElevationToleranceDeg) * kDegrees;
+    static const naval::ShipModifiers bare;
+    const float base = naval::slot_attribute_or(ship.loadout, bare, module.slot_id, fly_time, 0.0f);
+    const float ours = naval::slot_attribute_or(ship.loadout, ship.modifiers, module.slot_id, fly_time, 0.0f);
+    if (trim == 0.0f || ours <= 0.0f) return 1.0f;
+    const auto upgrades = ship.modifiers.external_slot.find(naval::SlotAttributeKey{module.slot_id, fly_time});
+    return 1.0f + trim * base * (1.0f + (upgrades == ship.modifiers.external_slot.end() ? 0.0f : upgrades->second.relative)) / ours;
+}
+
+int aiming_deck(const BattleShip& ship, unsigned char side, const naval::ProjectileType* ammo, naval::guard::ZoneGuns& guns) {
+    int found = -1;
+    for (std::size_t index = 0; index < ship.model.decks.size(); ++index) {
+        const auto& deck = ship.model.decks[index];
+        const naval::ModuleSlot* module = deck.side != side || deck.cannons.empty() ? nullptr : armed_deck_module(ship, deck);
+        if (module == nullptr) continue;
+        const CannonProfile profile = deck_cannon_profile(ship, index, ammo);
+        static const naval::Muzzles none;
+        const double altitude = (ship.muzzles ? *ship.muzzles : none).altitude(ship.model.visual_name, index, deck, module->template_name);
+        if (found >= 0 && (profile.speed < guns.speed || (profile.speed == guns.speed && altitude <= guns.altitude))) continue;
+        found = static_cast<int>(index);
+        guns = {profile.forward_fly_time * client_flight_ratio(ship, *module), profile.forward_speed_boost, naval::guard::kAimGravity * profile.gravity_multiplier, altitude, profile.speed};
+    }
+    return found;
 }
 
 // One planned bullet leaving its gun: like the client's gyroscope launch,
@@ -4391,8 +4838,7 @@ std::uint8_t slot_id_of(const std::string& slot) {
 // and the two yard commands are used.
 bool decode_ship_input(
     const ReceivedUniversal& received, naval::ShipControl& control) {
-    constexpr std::size_t kInputContentBytes = 25;
-    if (received.content_length != kInputContentBytes) {
+    if (received.content_length != kInputContentBytes && received.content_length != kAimedInputBytes) {
         return false;
     }
     const float rudder = read_f32(received.content);
@@ -4462,6 +4908,8 @@ Config parse_args(int argc, char** argv) {
             config.promod_idle_damage = std::stof(take_value("--promod-idle-damage"));
         } else if (argument == "--roster") {
             config.roster = take_value("--roster");
+        } else if (argument == "--demo-order") {
+            config.demo_order = take_value("--demo-order");
         } else if (argument == "--heightmap") {
             config.heightmap = take_value("--heightmap");
         } else if (argument == "--units-per-pixel") {
@@ -4484,6 +4932,10 @@ Config parse_args(int argc, char** argv) {
             config.write_nostalgia_table = take_value("--write-nostalgia-table");
         } else if (argument == "--check-nostalgia-table") {
             config.check_nostalgia_table = true;
+        } else if (argument == "--check-shots") {
+            config.check_shots = take_value("--check-shots");
+        } else if (argument == "--describe-ships") {
+            config.describe_ships = true;
         } else if (argument == "--nostalgia-database") {
             config.nostalgia_database = take_value("--nostalgia-database");
         } else if (argument == "--nostalgia-ship-data") {
@@ -6543,6 +6995,13 @@ float aim_gap(float distance, float angle_deg, const BotAim& ideal) {
     return std::hypot(claimed.x - best.x, claimed.z - best.z);
 }
 
+// The same gap by its two parts, in shares of `range`: past the enemy, and to
+// the side of the line of fire.
+naval::guard::AimMiss aim_miss(float distance, float angle_deg, const BotAim& ideal, float range) {
+    const float radians = (angle_deg - ideal.angle) * 3.14159265358979323846f / 180.0f;
+    return {(distance * std::cos(radians) - ideal.distance) / range, distance * std::sin(radians) / range};
+}
+
 // A bot's aim error (1 sigma, a share of the range) at `target`: its skill's,
 // or the player's own measured aim where that is better (kBotMatchAimShots),
 // and never worse than `max_miss` (the host's max miss; 0: none). The max
@@ -6948,6 +7407,20 @@ bool plain_address(const std::string& address) {
            std::all_of(address.begin(), address.end(), [](unsigned char c) {
                return std::isxdigit(c) || c == '.' || c == ':';
            });
+}
+
+// The round's shot luck (common/shot_luck.h): the "#luck <64 hex digits>" line.
+// "" without one, from an older lobby: the balls fall as this server's own chance has it.
+std::string read_roster_luck(const std::string& path) {
+    std::ifstream input(path);
+    for (std::string line; std::getline(input, line) && (line.empty() || line[0] == '#');) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("#luck ", 0) != 0) continue;
+        const std::string key = line.substr(6);
+        const bool whole = key.size() == 64 && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+        return whole ? key : "";
+    }
+    return {};
 }
 
 // Every IP that may send battle traffic: the "#addr" captains and the
@@ -8097,8 +8570,8 @@ int run_self_test(const Config& config) {
                 "a partial SHIP_DATACORE_SYNC carries only the changed module, with its stamp");
     }
 
-    const auto ship_init = make_universal_ship_init(fixture_ships[0], true);
-    const auto target_init = make_universal_ship_init(fixture_ships[1], false);
+    const auto ship_init = make_universal_ship_init(fixture_ships[0], Viewer::Captain);
+    const auto target_init = make_universal_ship_init(fixture_ships[1], Viewer::Other);
     const std::size_t target_init_prefix =
         3 + naval::universal_prefab_path(fixture_ships[1].loadout).size();
     require(ship_init.size() > 2 && ship_init[0] == kShipsManager &&
@@ -8250,9 +8723,9 @@ int run_self_test(const Config& config) {
         // A focus the client cannot offer snaps to the nearest one it can:
         // the zone distance, 100 m or 250 m.
         const auto focus_after = [&](float focus) {
-            std::vector<unsigned char> forged_context = client_fire_context;
-            write_f32(forged_context, 11, focus);
-            auto universal = make_universal_ship_event(kLocalShipSceneId, kEventFire, forged_context);
+            std::vector<unsigned char> odd_context = client_fire_context;
+            write_f32(odd_context, 11, focus);
+            auto universal = make_universal_ship_event(kLocalShipSceneId, kEventFire, odd_context);
             ReceivedUniversal received;
             received.valid = true;
             received.handler = universal[0];
@@ -8262,7 +8735,7 @@ int run_self_test(const Config& config) {
             ReceivedShipEvent decoded;
             std::vector<unsigned char> result;
             require(decode_ship_event(received, decoded) && make_authoritative_fire_context(decoded, result),
-                    "a forged focus still decodes");
+                    "an unknown focus still decodes");
             return read_f32(result.data() + 11);
         };
         require(focus_after(400.0f) == 400.0f && focus_after(250.0f) == 250.0f &&
@@ -8400,8 +8873,8 @@ int run_self_test(const Config& config) {
                 }),
             "traverse is clamped to FIREZONE_MAX_HORIZONTAL_ANGLE");
 
-    // Server-side aim: honest shots pass unchanged; a forged instant
-    // traverse, a forged settled aim and a forged range are rewritten.
+    // Server-side aim: what the guns can do passes unchanged; a turn, a
+    // spread or a range they can't reach is held to what they can.
     {
         BattleShip aimer = fixture_player;
         aimer.aim = {};
@@ -8412,7 +8885,7 @@ int run_self_test(const Config& config) {
             std::vector<unsigned char> context = broadside;
             write_f32(context, 19, angle_deg / 90.0f);
             write_f32(context, 23, spread);
-            enforce_aim(aimer, context, time);
+            enforce_aim(aimer, context, time, false);
             return std::make_pair(read_f32(context.data() + 19) * 90.0f, read_f32(context.data() + 23));
         };
         const float target = std::min(15.0f, aimer.loadout.fire_zone.max_horizontal_angle * 0.75f);
@@ -8421,14 +8894,14 @@ int run_self_test(const Config& config) {
         const auto honest = shot(target, 1.0f, 100.0f + ten_seconds);
         require(first.first == 0.0f && first.second == 3.0f &&
                     std::fabs(honest.first - target) < 0.01f && honest.second < 1.0f + 0.01f + target * 0.1f,
-                "an honest turn and a settled aim, given time, pass unchanged");
-        const auto flick = shot(-target, 1.0f, 100.0f + ten_seconds + 0.1f);
+                "a turn and a settled aim, given time, pass unchanged");
+        const auto early = shot(-target, 1.0f, 100.0f + ten_seconds + 0.1f);
         const float reach = aim_stats.traverse_deg_per_s * (0.1f + kAimJitterSeconds) * kAimTraverseSlack +
             kAimTraverseToleranceDeg;
-        require(flick.first >= target - reach - 0.01f && flick.first < target,
-                "an instant traverse is cut to what the guns turn in that time");
-        require(flick.second > 2.5f,
-                "a settled aim claimed just after a shot is raised: every aimed shot resets the spread");
+        require(early.first >= target - reach - 0.01f && early.first < target,
+                "a turn is held to what the guns do in that time");
+        require(early.second > 2.5f,
+                "the spread just after a shot is raised: every aimed shot resets it");
         const auto quick = shot(0.0f, 1.0f, 100.0f + ten_seconds + 0.2f);
         require(quick.first == 0.0f, "the quick-fire keys may snap the aim back to 0");
 
@@ -8442,14 +8915,14 @@ int run_self_test(const Config& config) {
         require(right_deck < aimer.model.decks.size(), "the fixture has an armed right deck");
         const float cap = gun_max_elevation(aimer, right_deck);
         const CannonProfile right_profile = deck_cannon_profile(aimer, right_deck);
-        const Vec3 forged = calculate_ballistic_velocity({1.0f, 0.0f, 0.0f}, 4500.0f, 3.0f, 0.0f,
+        const Vec3 farthest = calculate_ballistic_velocity({1.0f, 0.0f, 0.0f}, 4500.0f, 3.0f, 0.0f,
                                                          right_profile, cap);
-        const float forged_elevation = std::atan2(forged.y, std::sqrt(forged.x * forged.x + forged.z * forged.z));
+        const float farthest_elevation = std::atan2(farthest.y, std::sqrt(farthest.x * farthest.x + farthest.z * farthest.z));
         bool found = false;
         const float honest_far = landing_range(right_profile, cap - 0.6f * 3.14159265f / 180.0f, 3.0f, 0.0f);
         const float honest_elevation = ballistic_elevation(honest_far, 3.0f, 0.0f, right_profile, found);
         require(cap > 3.0f * 3.14159265f / 180.0f && cap < 20.0f * 3.14159265f / 180.0f &&
-                    forged_elevation <= cap + 1e-4f && found && honest_elevation < cap,
+                    farthest_elevation <= cap + 1e-4f && found && honest_elevation < cap,
                 "a zone beyond the guns' reach fires at their top elevation; one within it is untouched");
     }
 
@@ -9951,7 +10424,7 @@ int run_bot_self_test() {
             naval::DeckLayoutDeck deck{};
             deck.side = side;
             deck.slot_name = gun.slot_name;
-            deck.cannons.push_back({0, 0, 0, 0});
+            deck.cannons.push_back({});
             bot.model.decks.push_back(deck);
         }
         reset_cannon_reloads(bot);
@@ -10362,7 +10835,7 @@ int run_bot_self_test() {
         // Repair kits' uses left go only to the ship's own captain.
         {
             naval::ShipLoadout kits;
-            for (const char* slot : {"ARMOR_LEFT", "REPAIR_ARMOR"}) {
+            for (const char* slot : {"ARMOR_LEFT", "REPAIR_ARMOR", "CREW_SKILL_2"}) {
                 naval::ModuleSlot module{};
                 module.slot_id = naval::slot_id(slot);
                 module.slot_name = module.template_name = slot;
@@ -10375,12 +10848,73 @@ int run_bot_self_test() {
             kits.modules[1].current_hp = 2.0f;  // a repair used
             const auto used = make_ship_hp_delta(kits, synced, 2, &shown);
             const bool kit_hidden = shown.empty();
+            kits.modules[2].base_hp = kits.modules[2].current_hp = 90.0f;  // sailors on the guns
+            const auto crewed = make_ship_hp_delta(kits, synced, 3, &shown);
+            const bool focus_hidden = shown.empty();
             kits.modules[0].current_hp = 1.0f;  // the hull hit
-            const auto hit = make_ship_hp_delta(kits, synced, 3, &shown);
-            require(everything.size() == 2 + 2 * 16 + 4 && used.size() == 2 + 16 + 4 && kit_hidden &&
+            const auto hit = make_ship_hp_delta(kits, synced, 4, &shown);
+            require(everything.size() == 2 + 3 * 16 + 4 && crewed.size() == 2 + 16 + 4 && focus_hidden && used.size() == 2 + 16 + 4 && kit_hidden &&
                         hit.size() == 2 + 16 + 4 && shown == hit && owner_only_module(kits.modules[1]) &&
                         !owner_only_module(kits.modules[0]),
-                    "a repair kit's uses go to its captain alone; every other module to every client");
+                    "a repair kit's uses and the crew focus go to their captain alone; every other module to every client");
+        }
+
+        // Who comes aboard mid-battle is told which masts are down or hurt.
+        {
+            naval::AttributeMap values;
+            const std::array<float, 5> whole{300.0f, 200.0f, 100.0f, 300.0f, 100.0f};
+            BattleShip rigged;
+            rigged.scene_id = 7;
+            for (std::size_t i = 0; i < whole.size(); ++i) {  // a mast of three sections, and one of two
+                naval::MastSectionRef section;
+                section.mast = i < 3 ? 1 : 2;
+                section.section = static_cast<int>(i < 3 ? i : i - 3);
+                section.hp_attribute = "TEST_SECTION_" + std::to_string(i);
+                section.destruction_id = 10 + static_cast<int>(i);
+                section.above = i == 2 || i == 4 ? -1 : static_cast<int>(i) + 1;
+                section.centre = {0.0f, 5.0f * static_cast<float>(section.section), i < 3 ? 0.0f : 20.0f};
+                rigged.model.sections.push_back(section);
+                naval::AttributeDef value{};
+                value.value = whole[i];
+                values[section.hp_attribute] = value;
+            }
+            naval::ModuleSlot mast{};
+            mast.slot_id = naval::slot_id("MAST");
+            mast.slot_name = mast.template_name = "MAST";
+            mast.attributes = std::make_shared<naval::AttributeMap>(values);
+            rigged.loadout.modules.push_back(mast);
+            init_rigging(rigged);
+            // The section hit points and the destruction ids a client is sent.
+            const auto told = [&](Viewer viewer, std::map<int, float>& hp) {
+                std::vector<std::vector<int>> falls;
+                for (const auto& event : make_masts_so_far(rigged, viewer)) {
+                    const std::vector<unsigned char> context(event.begin() + 14, event.end());
+                    std::int32_t type = 0;
+                    std::memcpy(&type, event.data() + 2, sizeof(type));
+                    if (type == kEventSyncMastHp) hp[context[0]] = read_f32(context.data() + 1);
+                    else if (type == kEventSectionDestroy && context[0] == 0) falls.emplace_back(context.begin() + 1, context.end());
+                }
+                return falls;
+            };
+            std::map<int, float> hp;
+            require(told(Viewer::Captain, hp).empty() && told(Viewer::Other, hp).empty() && hp.empty(),
+                    "whole masts need no word to a newcomer");
+            rigged.section_hp[3] = 200.0f;  // the second mast's foot hurt
+            std::vector<int> lost;
+            const auto first = fell_section(rigged, 2, lost), then = fell_section(rigged, 1, lost);  // the top, then the middle
+            require(first == std::vector<unsigned char>{12} && then == std::vector<unsigned char>{11}, "each fall names its own sections");
+            std::map<int, float> own, others;
+            const auto own_falls = told(Viewer::Captain, own), others_falls = told(Viewer::Other, others);
+            require(own_falls == std::vector<std::vector<int>>{{11, 12}} && others_falls == own_falls,
+                    "a newcomer is told of a fallen mast once, from its lowest fallen section up, without its crash");
+            require(own.size() == 3 && own.at(2 | (0 << 3)) == 200.0f && own.at(1 | (1 << 3)) == 0.0f && own.at(1 | (2 << 3)) == 0.0f,
+                    "a captain is told the sections that are hurt, exactly");
+            // 600 of 1000 left, on sections that had 700: each has 6/7.
+            require(others.size() == 5 && std::fabs(others.at(1) - 300.0f * 6.0f / 7.0f) < 0.01f &&
+                        std::fabs(others.at(2) - 300.0f * 6.0f / 7.0f) < 0.01f &&
+                        std::fabs(others.at(2 | (1 << 3)) - 100.0f * 6.0f / 7.0f) < 0.01f &&
+                        others.at(1 | (1 << 3)) == 0.0f && others.at(1 | (2 << 3)) == 0.0f,
+                    "others are told one share for every section standing, and none for a fallen one");
         }
 
         // Leaks are decided against the sea the hull floats on (its own
@@ -10872,6 +11406,7 @@ struct BattleClient {
     bool water_clock_forced = false;
     bool spectator = false;
     std::int32_t next_reliable_sequence = 0;
+    std::uint16_t demo_id = 0;  // this connection in the server's demo; 0: not in one
     std::chrono::steady_clock::time_point last_input_at{};
     std::chrono::steady_clock::time_point disconnected_at{};
     std::uint64_t inputs = 0;
@@ -11247,6 +11782,10 @@ private:
 
     std::string battle_generation;
 
+    // The server's own demo of the round, and the last connection's number in it.
+    naval::BattleDemo demo;
+    std::uint16_t demo_ids = 0;
+
     std::string campaign_id = config.campaign_id;
   // Promod: replaced each round by #campaign
     std::map<int, std::string> promod_addresses;
@@ -11285,11 +11824,8 @@ private:
     // The client lerps the raw degree number (battle_wind.h).
     auto follow_heading(int degrees) { return naval::wind::follow_heading(wind_heading, degrees); }
 
-    // Promod has no open world to keep the wind in step with, and the
-    // schedule is a function of the host clock that anyone can evaluate, so a
-    // modified client could tell when the next veer comes and how far it
-    // goes. Each round therefore starts the same schedule at a phase drawn
-    // from the server's own randomness.
+    // Promod has no open world to keep the wind in step with: each round
+    // starts the schedule at a phase drawn from the server's own randomness.
     std::mt19937 wind_random = std::mt19937(std::random_device{}());
     double wind_phase = 0.0;
 
@@ -11354,6 +11890,12 @@ private:
     }
 
     std::mt19937 fire_random = std::mt19937(std::random_device{}());
+
+    // Where each ball falls in its spread, checked by the players after the
+    // round. A slot's shots are counted on whoever commands it, a captain who
+    // comes back or takes it over included: no draw is ever used twice.
+    naval::luck::Shots shot_luck;
+    std::vector<int> luck_shots;
 
 
     std::vector<ScheduledBullet> scheduled_bullets;
@@ -11454,6 +11996,7 @@ private:
         if (message.empty()) return;
         ++client.next_reliable_sequence;
         send_message(peer, client.guid, message, RELIABLE_ORDERED);
+        if (demo.active()) demo.sent({client.demo_id}, true, universal);
     }
 
     // One event to each client `takes` accepts: the message (and its CRC)
@@ -11461,6 +12004,7 @@ private:
     template <typename Takes>
     void send_each(const std::vector<unsigned char>& universal, Takes takes) {
         std::vector<unsigned char> message;
+        std::vector<std::uint16_t> to;
         for (auto& client : clients) {
             if (!takes(client)) continue;
             if (message.empty()) {
@@ -11471,7 +12015,9 @@ private:
             set_instance_sequence(message, client.next_reliable_sequence);
             ++client.next_reliable_sequence;
             send_message(peer, client.guid, message, RELIABLE_ORDERED);
+            if (demo.active()) to.push_back(client.demo_id);
         }
+        demo.sent(to, true, universal);
     }
 
     // One event to every spawned client.
@@ -11493,7 +12039,12 @@ private:
     auto send_hole_count(std::size_t index) {
         BattleShip& ship = ships[index];
         if (naval::take_hole_counts(ship.flooding, ship.holes_sent)) {
-            send_spawned(make_universal_ship_event(ship.scene_id, kEventShipSinking, make_holes_context(ship.flooding)));
+            // Only the captain and those watching aboard: the stock game
+            // shows nobody the leaks of another ship.
+            send_each(make_universal_ship_event(ship.scene_id, kEventShipSinking, make_holes_context(ship.flooding)),
+                      [&](const Client& client) {
+                          return client.connected && client.spawned && client.ship == static_cast<int>(index);
+                      });
         }
     }
 
@@ -11580,12 +12131,14 @@ private:
             for (std::size_t sail = 0; sail < ship.sail_dirty.size(); ++sail) {
                 if (!ship.sail_dirty[sail]) continue;
                 ship.sail_dirty[sail] = false;
-                send_spawned(make_universal_ship_event(
-                    ship.scene_id, kEventSyncSailHp,
-                    make_sail_hp_context(ship.model.sails[sail].mast, ship.model.sails[sail].sail,
-                                         ship.sail_hp[sail], ship.sail_base_hp[sail], false,
-                                         ++ship.sail_stamp[sail])));
+                const int stamp = ++ship.sail_stamp[sail];
+                send_ship_event(ship, kEventSyncSailHp, [&](bool captain) {
+                    const float scale = captain ? 1.0f : shown_sail_scale(ship);
+                    return make_sail_hp_context(ship.model.sails[sail].mast, ship.model.sails[sail].sail,
+                                                ship.sail_hp[sail] * scale, ship.sail_base_hp[sail] * scale, false, stamp);
+                });
             }
+            send_shown_masts(ship);
             // Crew lost or repaired, guns lost, a side stood down or water
             // coming in moves the sailors on each focus's job.
             if (!ship.flooding.sunk && sync_crew_skills(ship)) ship.datacore_dirty = true;
@@ -11598,24 +12151,29 @@ private:
             }
             if (ship.datacore_dirty) {
                 ship.datacore_dirty = false;
-                std::vector<unsigned char> shown;
+                std::vector<unsigned char> shown, aboard;
                 auto delta = make_ship_hp_delta(ship.loadout, ship.synced_hp, ship.datacore_stamp + 1, &shown,
-                                                water_gauge_hp(ship));
+                                                water_gauge_hp(ship), &aboard);
                 if (!delta.empty()) {
                     ++ship.datacore_stamp;
-                    // The captain gets every module; everyone else not the
-                    // repair kits' uses left (owner_only_module).
+                    // The captain gets every module; everyone else all but
+                    // the owner-only ones (owner_only_module), those
+                    // watching aboard also the water gauge.
                     const int owner_index = static_cast<int>(&ship - ships.data());
                     Client* owner = client_of_ship(owner_index);
                     if (owner != nullptr && owner->connected && owner->spawned) {
                         send_reliable(*owner, make_universal_ship_event(ship.scene_id, kEventShipDataCoreSync, delta));
                     }
-                    if (!shown.empty()) {
-                        const auto universal = make_universal_ship_event(ship.scene_id, kEventShipDataCoreSync, shown);
+                    const auto send_to = [&](const std::vector<unsigned char>& content, bool watching) {
+                        if (content.empty()) return;
+                        const auto universal = make_universal_ship_event(ship.scene_id, kEventShipDataCoreSync, content);
                         send_each(universal, [&](const Client& client) {
-                            return client.connected && client.spawned && &client != owner;
+                            return client.connected && client.spawned && &client != owner &&
+                                (client.ship == owner_index) == watching;
                         });
-                    }
+                    };
+                    send_to(shown, false);
+                    send_to(aboard, true);
                 }
             }
         }
@@ -11629,10 +12187,24 @@ private:
 
     // A new battle: the roster is read again, so the backend can change who
     // fights between battles without restarting the listener.
+    // A demo of the round, when the lobby asked for one ([demos] record).
+    void begin_demo() {
+        demo.stop("{}");
+        if (config.demo_order.empty()) return;
+        naval::BattleDemo::Order order;
+        if (!naval::BattleDemo::read_order(config.demo_order, battle_generation, order)) {
+            LogLine(kLogNow) << "Demo: no order for this round; not recorded\n";
+            return;
+        }
+        demo_ids = 0;
+        demo.start(order, config.demo_order + ".seal");
+        LogLine(kLogNow) << "Demo: recording " << order.file << "\n";
+    }
+
     auto reset_battle() -> bool {
         std::vector<RosterEntry> next_roster;
         std::vector<BattleShip> next_ships;
-        std::string reset_error;
+        std::string reset_error, next_luck;
         // Each part below opens the roster again: read all of it again if the
         // lobby replaced the file meanwhile, so the round has one roster.
         const bool read = naval::read_steady(config.roster, [&] {
@@ -11647,6 +12219,7 @@ private:
                                     bot_rank(bot_tuning.skill)))
                 return false;
             battle_generation = read_battle_generation(config.roster);
+            next_luck = read_roster_luck(config.roster);
             if (config.promod) {
                 const std::string campaign = read_roster_campaign(config.roster);
                 if (!campaign.empty() && campaign != campaign_id) {
@@ -11665,6 +12238,8 @@ private:
         }
         roster = std::move(next_roster);
         ships = std::move(next_ships);
+        shot_luck = naval::luck::Shots(next_luck);
+        luck_shots.clear();
         promod_reservations.clear();
         promod_watchers.clear();
         promod_commands.clear();
@@ -11698,6 +12273,7 @@ private:
         next_unique_shot_id = 1;
         next_unique_bullet_id = 1;
         counters = BattleCounters{};
+        begin_demo();
         in_contact = false;
         refresh_wind(true);
         pick_round_hour();
@@ -11777,7 +12353,7 @@ private:
                 send_reliable(client, make_universal_info_players(client.name, ships, ships[client.ship].team));
             }
             for (std::size_t index = first_new; index < ships.size(); ++index) {
-                send_spawned(make_universal_ship_init(ships[index], false));
+                send_spawned(make_universal_ship_init(ships[index], Viewer::Other));
             }
             send_spawned(make_universal_ship_additional_update(game_time, ships));
         }
@@ -11867,6 +12443,7 @@ private:
     auto begin_command(Client& client, int slot) {
         BattleShip& ship = ships[slot];
         ship.commanded = true;
+        ship.gun_aim = {};  // a new client's guns point straight out
         ship.bot_crew_focus = ship.crew_focus;
         ship.bot_target = -1;
         ship.bot_has_station = false;
@@ -11882,10 +12459,10 @@ private:
 
     auto spawn_for(Client& client) {
         const float game_time = game_time_at(Clock::now());
-        send_reliable(client, make_universal_ship_init(ships[client.ship], true));
+        send_reliable(client, make_universal_ship_init(ships[client.ship], client.spectator ? Viewer::Spectator : Viewer::Captain));
         for (std::size_t index = 0; index < ships.size(); ++index) {
             if (static_cast<int>(index) != client.ship) {
-                send_reliable(client, make_universal_ship_init(ships[index], false));
+                send_reliable(client, make_universal_ship_init(ships[index], Viewer::Other));
             }
         }
         send_reliable(client, make_universal_ship_ownership(ships[client.ship]));
@@ -11903,6 +12480,14 @@ private:
                                       ships[client.ship].scene_id, kEventSwitchCannonStateCombined,
                                       make_weapons_context(ships[client.ship], game_time)));
         }
+        if (ships[client.ship].holes_sent != decltype(BattleShip::holes_sent){}) {
+            // Rejoined or taken over with leaks already counted.
+            send_reliable(client, make_universal_ship_event(ships[client.ship].scene_id, kEventShipSinking,
+                                                            make_holes_context(ships[client.ship].flooding)));
+        }
+        // A captain gets it with their first input (send_stocked_hold); a
+        // spectator sends none.
+        if (client.spectator) send_rigging_so_far(client);
         send_reliable(client, info_time(game_time));
         send_leave_status(client, game_time);
         client.spawned = true;
@@ -12098,6 +12683,30 @@ private:
     }
 
 
+    // Every ship's sails and masts as they are now. ClientSail needs its base
+    // hit points (an init SYNC_SAIL_HP) before it applies any change; mast
+    // sections know theirs, not what they lost (make_masts_so_far).
+    void send_rigging_so_far(Client& client) {
+        for (const auto& other : ships) {
+            const bool aboard = &other == &ships[client.ship];
+            const float scale = aboard && !client.spectator ? 1.0f : shown_sail_scale(other);
+            for (std::size_t sail = 0; sail < other.model.sails.size(); ++sail) {
+                send_reliable(client, make_universal_ship_event(
+                                          other.scene_id, kEventSyncSailHp,
+                                          make_sail_hp_context(other.model.sails[sail].mast,
+                                                               other.model.sails[sail].sail,
+                                                               other.sail_hp[sail] * scale,
+                                                               other.sail_base_hp[sail] * scale, true,
+                                                               other.sail_stamp[sail])));
+            }
+            for (const auto& event : make_masts_so_far(other, !aboard ? Viewer::Other
+                                                                       : client.spectator ? Viewer::Spectator : Viewer::Captain)) {
+                send_reliable(client, event);
+            }
+        }
+    }
+
+
     // ClientShipsManager can process later packets re-entrantly while it is
     // still constructing SHIP_INIT, and HOLD_SYNCH is not postponed when no
     // entity exists: the first accepted input proves the self entity is
@@ -12112,19 +12721,7 @@ private:
         send_reliable(client, make_universal_ship_event(
                                   ship.scene_id, kEventSwitchCannonStateCombined,
                                   make_weapons_context(ship, game_time_at(Clock::now()))));
-        // ClientSail needs its base hit points (an init SYNC_SAIL_HP) before
-        // it applies any change; mast sections already know theirs.
-        for (const auto& other : ships) {
-            for (std::size_t sail = 0; sail < other.model.sails.size(); ++sail) {
-                send_reliable(client, make_universal_ship_event(
-                                          other.scene_id, kEventSyncSailHp,
-                                          make_sail_hp_context(other.model.sails[sail].mast,
-                                                               other.model.sails[sail].sail,
-                                                               other.sail_hp[sail],
-                                                               other.sail_base_hp[sail], true,
-                                                               other.sail_stamp[sail])));
-            }
-        }
+        send_rigging_so_far(client);
         // Captains may strike their colours (vanilla BaseShipController.GetCanSurrender).
         send_reliable(client, make_universal_ship_event(ship.scene_id, kEventCanSurrender, {1}));
         client.hold_sent = true;
@@ -12176,8 +12773,14 @@ private:
             projectile.bullet_id = static_cast<std::uint8_t>(projectile.projectile->index);
             projectile.fire_mode = scheduled->fire_mode;
             projectile.fire_time = scheduled->fire_time;
-            send_spawned(make_universal_ship_event(shooter.scene_id, kEventFireBullet,
-                                                   make_fire_bullet_context(projectile, projectile.fire_time)));
+            // Only a client whose own ship this is reads FIRE_BULLET (its
+            // captain, or a spectator watching from it); the others draw the
+            // broadside from FIRE. So only they are told each ball's path.
+            const auto bullet = make_universal_ship_event(shooter.scene_id, kEventFireBullet,
+                                                          make_fire_bullet_context(projectile, projectile.fire_time));
+            send_each(bullet, [&](const Client& client) {
+                return client.connected && client.spawned && client.ship == scheduled->shooter;
+            });
             projectiles.push_back(std::move(projectile));
             ++counters.projectiles;
             ++ships[scheduled->shooter].shells;
@@ -12244,7 +12847,8 @@ private:
             }
             const bool self = client.ship == index;
             send_reliable(client, make_universal_ship_remove(current.scene_id));
-            send_reliable(client, make_universal_ship_init(current, self));
+            send_reliable(client, make_universal_ship_init(current, !self ? Viewer::Other
+                                                                   : client.spectator ? Viewer::Spectator : Viewer::Captain));
             if (self) {
                 send_reliable(client, make_universal_ship_ownership(current));
             }
@@ -12252,9 +12856,8 @@ private:
             if (self) {
                 client.hold_sent = false;  // hold and READY state follow the next input
             } else {
-                send_reliable(client, make_universal_ship_event(current.scene_id,
-                                                                kEventShipDataCoreSync,
-                                                                make_ship_context(with_water_gauge(current), current.modifiers)));
+                send_reliable(client, make_universal_ship_event(current.scene_id, kEventShipDataCoreSync,
+                                                                make_shown_ship_context(current, Viewer::Other)));
             }
         }
         LogLine() << "Scene " << current.scene_id << " replaced: " << preset << " ("
@@ -12502,6 +13105,8 @@ private:
                 continue;
             }
             const int previous = ship.deck_ammo[deck] != nullptr ? ship.deck_ammo[deck]->index : 0;
+            ship.gun_aim.ammo_before[side] = ship.deck_ammo[deck];
+            ship.gun_aim.ammo_until[side] = now + kAmmoChangeSeconds;
             ship.deck_ammo[deck] = next;
             const float reload = deck_cannon_profile(ship, deck).reload_seconds;
             float switch_multiplier = 1.0f;
@@ -12741,6 +13346,11 @@ private:
             ++counters.fires_rejected;
             return false;
         }
+        const bool single = fire_context[kShipFireModeOffset] == kFireModeSingle;
+        if (single && !naval::guard::single_shot_allowed(shooter.single_shot_due, fire_game_time)) {
+            ++counters.fires_rejected;
+            return false;
+        }
         auto fired = select_fired_cannons(shooter, fire_context, fire_game_time);
         // Each gun takes its shot from the hold; the rest stay loaded.
         const auto hold_before = shooter.hold;
@@ -12758,6 +13368,11 @@ private:
         }
         ++counters.fires;
         ++shooter.broadsides;
+        if (single) {
+            shooter.single_shot_due = naval::guard::after_single_shot(
+                shooter.single_shot_due, fire_game_time,
+                naval::ship_attribute_or(shooter.loadout, shooter.modifiers, "SHIP_SINGLE_SHOT_COOLDOWN", 0.0f));
+        }
         // Short-handed guns reload slower (hypothesis: by the manned share).
         const float gun_crew = std::max(crew_shares(shooter).guns, 0.05f);
         for (const FiredCannon& gun : fired) {
@@ -12767,8 +13382,10 @@ private:
         }
         set_fired_cannon_mask(fire_context, fired);
         std::uint16_t separate_audio = 0;
+        if (luck_shots.size() < ships.size()) luck_shots.resize(ships.size(), 0);
+        const ShotLuck luck{shot_luck, index, ++luck_shots[static_cast<std::size_t>(index)]};
         const auto planned = plan_fired_bullets(shooter, fire_context, fired, fire_game_time,
-                                                fire_random, separate_audio);
+                                                fire_random, separate_audio, shot_luck.ready() ? &luck : nullptr);
         fire_context[kShipFireSeparateAudioOffset] =
             static_cast<unsigned char>(separate_audio & 0xff);
         fire_context[kShipFireSeparateAudioOffset + 1] =
@@ -12820,7 +13437,13 @@ private:
             shooter, side, enemy.motion,
             [&](float seconds) { return server_lookahead(enemy, seconds, config.nostalgia_sailing, sailing_tuning); },
             0.0f, 0.0f);
-        if (ideal.valid) shooter.aim_gaps.push_back(aim_gap(zone_distance, angle_deg, ideal) / range);
+        if (!ideal.valid) return;
+        shooter.aim_gaps.push_back(aim_gap(zone_distance, angle_deg, ideal) / range);
+        if (shooter.gun_aim.guns.by_keys()) return;
+        const naval::guard::AimMiss miss = aim_miss(zone_distance, angle_deg, ideal, range);
+        shooter.aim_misses.push_back(miss);
+        LogLine() << "Aim: scene=" << shooter.scene_id << " at " << enemy.scene_id << ", " << range << " m, along "
+                  << miss.along * 100.0f << "% across " << miss.across * 100.0f << "%\n";
     }
 
     // At the end of a battle: each captain's aim accuracy, as the round's
@@ -12829,7 +13452,12 @@ private:
         for (const BattleShip& ship : ships) {
             if (ship.bot || ship.aim_gaps.empty()) continue;
             LogLine() << "Aim accuracy: " << ship.player_name << " shots=" << ship.aim_gaps.size()
-                      << " median=" << median_of(ship.aim_gaps) * 100.0f << "% of range\n";
+                      << " median=" << median_of(ship.aim_gaps) * 100.0f << "% of range"
+                      << naval::guard::describe(ship.aim_misses) << "\n";
+            if (naval::guard::too_perfect(ship.aim_misses)) {
+                LogLine() << "Aim to look into: " << ship.player_name << "'s guns were laid more exactly than people manage, in "
+                          << ship.aim_misses.size() << " aimed shots. No proof: watch their demo of this battle.\n";
+            }
         }
     }
 
@@ -12840,13 +13468,58 @@ private:
             ++counters.fires_rejected;
             return;
         }
-        enforce_aim(ships[client.ship], fire_context, game_time_at(Clock::now()));
+        enforce_aim(ships[client.ship], fire_context, game_time_at(Clock::now()), true);
         const unsigned char side = fire_context[kShipFireSideOffset];
         const float zone_distance = read_f32(fire_context.data() + 7);
         const float angle = read_f32(fire_context.data() + 19) * 90.0f;
         if (fire_ship(client.ship, std::move(fire_context))) note_aim(client.ship, side, zone_distance, angle);
     }
 
+
+    // An event about `ship` for everyone, in two versions: its captain's and
+    // the one for every other client. `content(captain)` makes it.
+    template <typename Content>
+    void send_ship_event(const BattleShip& ship, std::int32_t event, const Content& content) {
+        const int index = static_cast<int>(&ship - ships.data());
+        for (const bool captain : {true, false}) {
+            send_each(make_universal_ship_event(ship.scene_id, event, content(captain)), [&](const Client& client) {
+                return client.connected && client.spawned && (client.ship == index && !client.spectator) == captain;
+            });
+        }
+    }
+
+    // A mast section's hit points, changed: to its captain now, to everyone
+    // else as a share of all the masts, once per step (flush_syncs).
+    void send_section_hp(BattleShip& ship, int section) {
+        const auto& ref = ship.model.sections[static_cast<std::size_t>(section)];
+        const int index = static_cast<int>(&ship - ships.data());
+        send_each(make_universal_ship_event(ship.scene_id, kEventSyncMastHp,
+                                            make_mast_hp_context(ref.mast, ref.section,
+                                                                 ship.section_hp[static_cast<std::size_t>(section)])),
+                  [&](const Client& client) {
+                      return client.connected && client.spawned && client.ship == index && !client.spectator;
+                  });
+        ship.masts_dirty = true;
+    }
+
+    void send_shown_masts(BattleShip& ship) {
+        if (!ship.masts_dirty) return;
+        ship.masts_dirty = false;
+        float share = 1.0f;
+        const std::vector<float> shown = shown_section_hp(ship, share);
+        // The game shows whole percents.
+        if (share == ship.shown_masts || (std::fabs(share - ship.shown_masts) < 0.005f && share > 0.0f)) return;
+        ship.shown_masts = share;
+        const int index = static_cast<int>(&ship - ships.data());
+        for (std::size_t section = 0; section < shown.size(); ++section) {
+            const auto& ref = ship.model.sections[section];
+            send_each(make_universal_ship_event(ship.scene_id, kEventSyncMastHp,
+                                                make_mast_hp_context(ref.mast, ref.section, shown[section])),
+                      [&](const Client& client) {
+                          return client.connected && client.spawned && (client.ship != index || client.spectator);
+                      });
+        }
+    }
 
     // A torn sail: its hit points and the SAIL module's (their sum), synced to
     // every captain with a new change stamp.
@@ -12875,6 +13548,7 @@ private:
         std::vector<int> lost;
         std::vector<unsigned char> destroyed{1};  // playEffects, then section ids
         const auto ids = fell_section(target, section, lost);
+        target.masts_dirty = true;  // and all above it
         destroyed.insert(destroyed.end(), ids.begin(), ids.end());
         send_spawned(make_universal_ship_event(target.scene_id, kEventSectionDestroy, destroyed));
         send_lost_sails(target, lost);
@@ -12892,10 +13566,7 @@ private:
         float damage = 0.0f;
         for (const auto& entry : result.damage) damage += entry.damage;
         target.section_hp[section] = std::max(0.0f, target.section_hp[section] - damage);
-        const auto& ref = target.model.sections[section];
-        send_spawned(make_universal_ship_event(
-            target.scene_id, kEventSyncMastHp,
-            make_mast_hp_context(ref.mast, ref.section, target.section_hp[section])));
+        send_section_hp(target, section);
         if (target.section_hp[section] > 0.0f) {
             return;
         }
@@ -13573,6 +14244,12 @@ private:
         client->spectator = watcher;
         client->spawned = false;
         client->next_reliable_sequence = 0;
+        if (demo.active()) {
+            if (client->demo_id != 0) demo.left(client->demo_id);
+            client->demo_id = ++demo_ids;
+            demo.joined(client->demo_id, "{\"name\":" + naval::BattleDemo::quoted(canonical) + ",\"ship\":" +
+                                             std::to_string(ships[ship].scene_id) + ",\"watcher\":" + (watcher ? "true}" : "false}"));
+        }
         naval::guard::JoinDeadline::Timing join_timing;
         if (join_deadline.joined(packet->guid.g, Clock::now(), &join_timing)) {
             naval::log::Line line;
@@ -13611,6 +14288,7 @@ private:
             log_peer(packet->guid.g, "Battle application message from " + client->name + ": " + received.error);
             return;
         }
+        demo.received(client->demo_id, received.content - 2, received.content_length + 2);
         if (received.handler == kRequestManager && battle_running && !client->spawned) {
             // The client asks only after it has accepted INFO_PLAYERS and its
             // battle scene has finished loading. Any action counts: the client
@@ -13634,14 +14312,21 @@ private:
             // A struck ship's helm and sails stay where striking left them
             //: its input is read for the client's clock, not applied.
             naval::ShipControl ignored;
+            AimReport report;
+            const bool aimed = decode_aim_report(received, report);
+            // A shot's own report repeats the last helm order and may come late.
             naval::ShipControl& control =
-                client->spawned && ships[client->ship].struck ? ignored : ships[client->ship].control;
+                client->spawned && (ships[client->ship].struck || (aimed && (report.shot || report.keys)))
+                    ? ignored : ships[client->ship].control;
             if (!client->spawned || !decode_ship_input(received, control)) {
                 ++counters.inputs_rejected;
                 return;
             }
             ++client->inputs;
             client->last_input_at = Clock::now();
+            if (aimed) {
+                take_aim_report(ships[client->ship], report, game_time_at(client->last_input_at));
+            }
             if (!client->hold_sent) {
                 send_stocked_hold(*client);
             }
@@ -14100,9 +14785,7 @@ private:
                         LogLine() << "Fire: scene=" << ship.scene_id << " burnt through " << ref.collider << "\n";
                         break_section(static_cast<int>(index), static_cast<int>(section));
                     } else if (tick) {
-                        send_spawned(make_universal_ship_event(
-                            ship.scene_id, kEventSyncMastHp,
-                            make_mast_hp_context(ref.mast, ref.section, ship.section_hp[section])));
+                        send_section_hp(ship, static_cast<int>(section));
                     }
                 }
                 bool sails_burnt = false;
@@ -14310,9 +14993,7 @@ private:
                 for (std::size_t section = 0; section < struck.model.sections.size(); ++section) {
                     if (struck.model.sections[section].mast != 0 || struck.section_down[section]) continue;
                     struck.section_hp[section] = 0.0f;
-                    const auto& ref = struck.model.sections[section];
-                    send_spawned(make_universal_ship_event(
-                        struck.scene_id, kEventSyncMastHp, make_mast_hp_context(ref.mast, ref.section, 0.0f)));
+                    send_section_hp(struck, static_cast<int>(section));
                     LogLine() << "Ram: scene=" << struck.scene_id << " bowsprit broken at " << knots << " kn\n";
                     break_section(static_cast<int>(struck_index), static_cast<int>(section));
                     if (struck_index < step_motion_fresh.size()) step_motion_fresh[struck_index] = false;
@@ -14656,7 +15337,7 @@ private:
                 if (!resolved.valid) return;
                 auto context = make_bot_fire_context(bot, volley.side, game_time, resolved.distance, resolved.angle,
                                                      planned.distribution);
-                enforce_aim(bot, context, game_time);
+                enforce_aim(bot, context, game_time, false);
                 if (!fire_ship(static_cast<int>(index), std::move(context))) {
                     return;
                 }
@@ -15169,6 +15850,7 @@ private:
         const bool culled = include_ship_update && config.cull_enemy_metres > 0.0f;
         std::vector<unsigned char> additional_update, ship_update;
         bool shared_built = false;
+        std::vector<std::uint16_t> updated;  // whom the demo has the shared parts sent to
         for (const auto& client : clients) {
             if (!client.connected || !client.spawned) {
                 continue;
@@ -15204,7 +15886,15 @@ private:
             }
             make_instance_message_into(step_message, parts, kUnreliableSequenced, 0);
             send_message(peer, client.guid, step_message, UNRELIABLE_SEQUENCED);
+            if (demo.active()) {
+                // In the order the message has them, the shared parts once for all.
+                demo.sent({client.demo_id}, false, hq_update);
+                if (culled) demo.sent({client.demo_id}, false, culled_update);
+                updated.push_back(client.demo_id);
+            }
         }
+        demo.sent(updated, false, additional_update);
+        if (include_ship_update && !culled) demo.sent(updated, false, ship_update);
     }
 
 
@@ -15254,6 +15944,8 @@ private:
                 }
                 gone->connected = false;
                 gone->spawned = false;
+                demo.left(gone->demo_id);
+                gone->demo_id = 0;
                 gone->hold_sent = false;
                 gone->disconnected_at = Clock::now();
                 ships[gone->ship].control = naval::ShipControl{};
@@ -15375,6 +16067,7 @@ int BattleServer::run() {
     if (const int failed = start()) return failed;
     while (keep_running) serve_once();
 
+    demo.stop("{}");
     result_writer.flush();  // the last result reaches the disk before the exit
     state_writer.flush();
     peer->Shutdown(0);
@@ -15622,9 +16315,12 @@ void BattleServer::serve_once() {
     expire_reconnects();
     keep_result_fresh();
     step_when_ready();
+    if (std::string why; !demo.tick(why)) LogLine(kLogNow) << "Demo: recording stopped: " << why << "\n";
     naval::log::flush_if_due(Clock::now());
     wait_for_next_poll();
 }
+
+#include "ship_judge.h"
 
 int run_battle(const Config& config) {
     auto server = std::make_unique<BattleServer>(config);
@@ -15754,6 +16450,12 @@ int main(int argc, char** argv) {
             return 1;
         }
         config.nostalgia = std::move(table);
+    }
+    if (!config.check_shots.empty()) {
+        return check_shots(config);
+    }
+    if (config.describe_ships) {
+        return describe_ships(config);
     }
     if (config.self_test) {
         return run_self_test(config);

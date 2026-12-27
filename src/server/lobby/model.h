@@ -46,6 +46,13 @@ public:
                 const json& stats = json::object());
     json rotation();
     void save_rotation(const json& state);
+    // Each set's arenas over this server's life: the votes for it after a round,
+    // and the votes cast in all when it was on offer.
+    struct ArenaPast {
+        long long votes = 0, ballots = 0;
+    };
+    std::map<std::pair<std::string, std::string>, ArenaPast> arena_history();  // (set, arena id)
+    void add_history(const std::string& set, const std::string& arena, const ArenaPast& more);
     // Goes up whenever a career may read differently (identity() writes,
     // settle()): a state reply built from careers is kept until it moves.
     long long revision() const { return revision_; }

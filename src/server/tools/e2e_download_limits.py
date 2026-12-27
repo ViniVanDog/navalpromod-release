@@ -69,6 +69,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 sent += CHUNK
                 self.server.sent[name] = sent
+                time.sleep(0.002)  # no faster than it is read: what waits in the sockets' buffers counts as taken
         except OSError:
             pass
 

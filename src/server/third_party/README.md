@@ -10,7 +10,7 @@ Windows. Each keeps its own licence file.
 | `json/` | `json.hpp` (nlohmann/json, the lobby's JSON) | v3.12.0 release asset, sha256 `aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63` | MIT |
 | `sqlite/` | `sqlite3.c`, `sqlite3.h` (the lobby's ledger) | SQLite 3.55.0, `sqlite-amalgamation-3550000.zip` SHA3-256 `d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214` (as published on sqlite.org) | public domain |
 | `doctest/` | `doctest.h` (the lobby's and the battle server's unit tests only) | v2.5.3, sha256 `cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421` | MIT |
-| `zlib/` | inflate only (`adler32 crc32 inffast inflate inftrees zutil`) | zlib 1.3.1, `zlib-1.3.1.tar.gz` sha256 `9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23` | zlib |
+| `zlib/` | inflate (`adler32 crc32 inffast inflate inftrees zutil`) and, for the battle server's demos, deflate (`deflate trees`) | zlib 1.3.1, `zlib-1.3.1.tar.gz` sha256 `9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23` | zlib |
 
 Everything here is as upstream except the RakNet patches listed below and a
 comment-only wording change in `sqlite/sqlite3.c`. To update one, replace the

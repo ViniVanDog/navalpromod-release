@@ -29,7 +29,7 @@ namespace Promod.Client
         private const string Exe = ".exe";
 #endif
 
-        internal sealed class Arena { public string Id, Name; }
+        internal sealed class Arena { public string Id, Name; public List<string> Sets; }
 
         internal sealed class Choices
         {
@@ -125,7 +125,10 @@ namespace Promod.Client
             {
                 string id = each.Value<string>("id"), name = each.Value<string>("name");
                 bool? enabled = each.Value<bool?>("enabled");
-                if (!string.IsNullOrEmpty(id) && id.IndexOf('@') > 0 && enabled != false) arenas.Add(new Arena { Id = id, Name = name ?? id });
+                JArray modes = each["modes"] as JArray;     // the battle sets; the id may be any name
+                if (string.IsNullOrEmpty(id) || modes == null || enabled == false) continue;
+                List<string> sets = modes.Select(mode => mode.ToString()).Where(mode => mode.Length > 0 && Sets.Contains(mode)).ToList();
+                if (sets.Count > 0) arenas.Add(new Arena { Id = id, Name = name ?? id, Sets = sets });
             }
             return arenas;
         }
@@ -138,12 +141,12 @@ namespace Promod.Client
         }
 
         // The arenas to play: those of that map and that battle set.
-        internal static List<string> Chosen(List<Arena> arenas, string map, string set)
+        internal static List<Arena> Chosen(List<Arena> arenas, string map, string set)
         {
-            var ids = new List<string>();
+            var chosen = new List<Arena>();
             foreach (Arena arena in arenas)
-                if ((map == AnyMap || arena.Name == map) && (set.Length == 0 || arena.Id.EndsWith("@" + set, StringComparison.Ordinal))) ids.Add(arena.Id);
-            return ids;
+                if ((map == AnyMap || arena.Name == map) && (set.Length == 0 || arena.Sets.Contains(set))) chosen.Add(arena);
+            return chosen;
         }
 
         // One value in server.cfg: one line, and no " ;" or " #", which start a comment there.
@@ -165,14 +168,14 @@ namespace Promod.Client
         // computer and private networks (network_only), never from the internet,
         // password or not. No public_ip: each player is sent to the battle at
         // the address they joined from. Paths are relative to the file.
-        internal static string Config(Choices choices, string player, int port, List<string> arenas, JObject draft = null, bool check = false)
+        internal static string Config(Choices choices, string player, int port, List<Arena> arenas, JObject draft = null, bool check = false)
         {
             Func<string, string, string> chosen = delegate(string key, string without)
             {
                 string value = LocalRules.Show(LocalRules.At(choices.Rules, LocalRules.Server, key));
                 return value.Length == 0 ? without : value == "true" ? "on" : value == "false" ? "off" : Value(value, 200);
             };
-            List<string> sets = arenas.ConvertAll(id => id.Substring(id.IndexOf('@') + 1));
+            List<string> sets = arenas.SelectMany(arena => arena.Sets).ToList();
             return "; Written by the game (Offline / LAN) each time it starts this server.\n"
                 + "[server]\n"
                 + "name = " + chosen("name", Value(player, 40)) + "\n"
@@ -190,7 +193,7 @@ namespace Promod.Client
                 + "password = " + Value(choices.Password, PasswordLength) + "\n"
                 + "bots = " + (choices.Bots ? "fill" : "off") + "\n"
                 + "ruleset = " + (choices.Base == "match" ? "match" : "public") + "\n"
-                + "maps = " + string.Join(", ", arenas.ToArray()) + "\n"
+                + "maps = " + string.Join(", ", arenas.Select(arena => arena.Id).ToArray()) + "\n"
                 + "[paths]\nstate = " + (check ? "../local/state" : "state") + "\n" + (OwnRules(choices) ? "rulesets = rulesets\n" : "") + ServerFiles
                 + "[master]\nurls =\n"
                 + "[update]\nauto = off\n";

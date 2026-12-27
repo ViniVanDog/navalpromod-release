@@ -127,7 +127,7 @@ class Player:
     def __init__(self, lobby, name, team=None, **join):
         Player.count += 1
         self.lobby, self.name, self.ip = lobby, name, f'127.0.9.{Player.count}'
-        body = dict(protocol=4, name=name, flag=0, key=f'ruleset-e2e-{name.lower()}-key-000', **join)
+        body = dict(protocol=5, name=name, flag=0, key=f'ruleset-e2e-{name.lower()}-key-000', **join)
         status, reply, _ = lobby.request('POST', '/promod/join', body, ip=self.ip)
         if status != 200:
             raise Failure(f'{name} could not join: {status} {reply}')
@@ -152,7 +152,7 @@ class Player:
 
 def join_status(lobby, **body):
     Player.count += 1
-    sent = dict(dict(protocol=4, name='Probe', flag=0, key=f'ruleset-e2e-probe{Player.count:04d}-key'), **body)
+    sent = dict(dict(protocol=5, name='Probe', flag=0, key=f'ruleset-e2e-probe{Player.count:04d}-key'), **body)
     status, reply, _ = lobby.request('POST', '/promod/join', sent, ip=f'127.0.8.{Player.count}')
     return status, reply
 
@@ -214,8 +214,8 @@ def shipped_match(temp: Path):
         build = game_build()
         expect(len(build) == 64 and info['gameBuild'] == build,
                'match: the game build of ' + ('gamedata.pak' if FROM_PACK else 'gamedata/BUILD'))
-        expect(info['protocol'] == 4, 'protocol 4')
-        for older in (1, 3):  # 3: 0.1.1
+        expect(info['protocol'] == 5, 'protocol 5')
+        for older in (1, 4):  # 4: 0.1.2
             status, reply = join_status(lobby, protocol=older)
             expect(status == 403 and reply['code'] == 'protocol' and reply.get('errorId') == 'other_protocol',
                    f'a protocol {older} client is refused and told to update')

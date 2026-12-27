@@ -50,6 +50,7 @@ namespace Promod.Client
             Whole(Format, "minPerTeam", "local.opt_min_per_team", 1, 25, ""), Switch(Format, "readyUp", "local.opt_ready_up", ""),
             Switch(Format, "autoGrow", "local.opt_auto_grow", "false"),
             Number(Format, "roundMinutes", "local.opt_round_minutes", 1, 60, ""), Number(Format, "intermission", "local.opt_intermission", 3, 300, ""),
+            Number(Format, "voteSeconds", "local.opt_vote_seconds", 0, 120, "15"),
             Number(Format, "banSeconds", "local.opt_ban_seconds", 5, 300, "30"), Number(Format, "pickSeconds", "local.opt_pick_seconds", 5, 300, "20"),
             Number(Format, "freePickSeconds", "local.opt_free_pick_seconds", 5, 900, "60"), Number(Format, "claimSeconds", "local.opt_claim_seconds", 5, 300, "15"),
             Number(Format, "loadoutSeconds", "local.opt_loadout_seconds", 30, 900, "180"), Switch(Format, "hiddenBans", "local.opt_hidden_bans", "false"),

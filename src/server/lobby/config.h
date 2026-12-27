@@ -37,6 +37,7 @@ struct Config {
     int min_per_team = 5;
     double round_minutes = 15;
     double intermission = 12;
+    double vote_seconds = 15;  // ruleset format.voteSeconds, for the set and again for the map; 0: no vote
     std::string motd;
     std::string region;
     fs::path gamedata = "gamedata";
@@ -68,6 +69,9 @@ struct Config {
     bool network_only = false;
     // [server] networks: more networks (25.0.0.0/8) that may join then.
     std::vector<std::string> networks;
+    // [demos]: the server's own demo of each round (demos.h).
+    bool demo_record = false;
+    long long demo_most = 100, demo_megabytes = 2048;
     // [server] bots = fill: a drafted hull no captain claims sails with a bot
     // captain, and one seated captain starts a round (the ruleset's
     // minPerTeam does not apply); off: no bots.

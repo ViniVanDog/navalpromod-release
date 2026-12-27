@@ -1,9 +1,10 @@
 // Small, data-free pieces of the battle server's input checks: the
 // battle-chat link filter, text cleaning for chat, logs and the result/state
-// files, captain name checks, token buckets, a per-peer log throttle, the wait for a join
-// after a connection, and the reload rescale behind crew focus. Header-only
-// and free of game data so native/tests/guard_tests.cpp can test it without
-// the game's files; local_battle.cpp is its only other user.
+// files, captain name checks, token buckets, a per-peer log throttle, the wait
+// for a join after a connection, and the reload rescale behind crew focus (how
+// the guns turn: captain_guns.h). Header-only and free of game data so
+// native/tests/guard_tests.cpp can test it without the game's files;
+// local_battle.cpp is its only other user.
 #pragma once
 
 #include <algorithm>
@@ -590,6 +591,27 @@ inline float crew_focus_wait(float data_cooldown) {
 
 inline bool crew_focus_change_allowed(float last_change, float now, float wait) {
     return last_change < 0.0f || now - last_change >= wait;
+}
+
+// --- the single-shot cooldown ---------------------------------------------------
+//
+// The stock client waits SHIP_SINGLE_SHOT_COOLDOWN (1 s on every hull) between
+// single shots; a modified one need not. Shots held up on the way arrive
+// together, so what is limited is their rate over time: `next` is when the
+// next shot is due, and a shot may come up to kSingleShotEarlySeconds before
+// it. An honest captain is never refused unless the line stalled for longer.
+// The client counts its cooldown down in steps of 0.1 s, so it can end 0.1 s
+// early.
+constexpr float kSingleShotEarlySeconds = 2.0f;
+constexpr float kSingleShotClientStep = 0.1f;
+
+inline bool single_shot_allowed(float next, float now) {
+    return now >= next - kSingleShotEarlySeconds;
+}
+
+// `next` once a single shot was fired at `now`.
+inline float after_single_shot(float next, float now, float cooldown) {
+    return std::max(next, now) + std::max(cooldown - kSingleShotClientStep, 0.0f);
 }
 
 }  // namespace naval::guard

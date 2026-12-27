@@ -166,8 +166,8 @@ namespace Promod.Client
             Uri uri;
             if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != "http") return;
             JValue value = tlsPort as JValue;
-            if (value == null || value.Type != JTokenType.Integer) return;
-            long port = (long)value;
+            if (!Limits.IsWhole(value)) return;
+            long port = (long)value.Value;
             if (port < 1 || port > 65535) return;
             lock (gate)
             {
@@ -175,10 +175,19 @@ namespace Promod.Client
                 int known;
                 if (ports.TryGetValue(plain, out known) && (known == port || confirmed.Contains(SecureOf(uri, known)))) return;
                 if (!ports.ContainsKey(plain) && ports.Count >= MaxEntries) return;
+                if (known != 0) Drop(SecureOf(uri, known));   // one port a server: one that names another each time fills no book
                 ports[plain] = (int)port;
                 Stand(SecureOf(uri, (int)port), PlainBase(uri));
                 changed = true;
             }
+        }
+
+        // What was learnt of a TLS port that never answered and is no longer
+        // the server's; the signed release's pins stay.
+        private void Drop(string authority)
+        {
+            back.Remove(authority);
+            if (!signed.Contains(authority)) pins.Remove(authority);
         }
 
         // The server this game itself has just started (Offline / LAN) has no

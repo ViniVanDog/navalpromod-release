@@ -23,7 +23,7 @@ and the numbers a host can change are in [Game rules](Game%20rules.md).
 | Collisions | Ships collide. A hard bow-on ram breaks the struck ship's bowsprit; nothing else is damaged. Allies collide without damage. |
 | Fittings | Guns, upgrades, books and officer perks chosen in the loadout act in battle. |
 | End of battle | Striking the colours, sinking, the round's result, the scoreboard, kills, assists and XP. |
-| Players | Team and all chat (Enter opens it and sends, Tab changes between the two, Esc closes), reconnecting to your ship, watching after your ship is lost. |
+| Players | Team and all chat (Enter opens it and sends, Tab changes between the two, Esc closes), reconnecting to your ship, watching after your ship is lost, [demos](Demos.md): every battle recorded, to watch again. |
 
 ## Not built yet
 

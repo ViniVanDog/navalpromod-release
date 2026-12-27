@@ -9,7 +9,6 @@
 /src/server/native/.build/
 /src/server/native/bin/
 /src/server/steam_bridge/bin/
-/src/server/tools/battle_probe/bin/
 libsteam_api.so
 steam_api64.dll
 # Client builds and anything taken from the game.
@@ -29,5 +28,5 @@ __pycache__/
 /src/client/installer/publish/
 /src/server/lobby/.build/
 /src/server/lobby/bin/
-# native/tests/fuzz.sh: its corpus and any crash it finds.
+# What fuzzing leaves: its corpus and any crash it finds.
 /src/server/native/fuzz/

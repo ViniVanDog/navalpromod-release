@@ -108,7 +108,7 @@ namespace Promod.Client
             RectTransform veil = Node(transform, "Veil"); Stretch(veil);
             veil.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, .7f);
             RectTransform box = Node(veil, "Settings"); box.gameObject.AddComponent<Image>().color = Ink; VBox(box, 10, 18);
-            box.anchorMin = box.anchorMax = box.pivot = new Vector2(.5f, .5f); box.sizeDelta = new Vector2(1240, 700);
+            box.anchorMin = box.anchorMax = box.pivot = new Vector2(.5f, .5f); box.sizeDelta = new Vector2(1400, 700);
 
             RectTransform head = Row(box, "Head", 34);
             Flexible(Label(head, Lang.T("lobby.options"), 24, Gold, 0).transform, 1);
@@ -120,7 +120,9 @@ namespace Promod.Client
             Button shut = ButtonAt(head, Lang.T("common.close"), Close, Blue, 0); UiKit.Width(shut.transform, 130);
 
             RectTransform columns = Row(box, "Columns", 0); Flexible(columns, 1, true); columns.GetComponent<HorizontalLayoutGroup>().spacing = 14;
-            BuildPicture(Column(columns, "settings.display"), game);
+            RectTransform left = Column(columns, "settings.display");
+            BuildPicture(left, game);
+            if (Demos != null) BuildDemos(left);
             BuildSound(Column(columns, "settings.sound"), game);
             Mark();
         }
@@ -197,6 +199,31 @@ namespace Promod.Client
             foreach (KeyValuePair<string, string> language in SettingsRules.Languages) names.Add(language.Value);
             Fill(languages, names, SettingsRules.LanguageIndex(Lang.Current));
             note = Label(column, languageNote ? Lang.T("settings.language_restart") : "", 13, Warning, 22);
+        }
+
+        // The player's profile (Driver): these are Promod's own, saved at once.
+        internal static Profile Demos;
+
+        private void BuildDemos(Transform column)
+        {
+            Label(column, Lang.T("demos.tab"), 17, Gold, 24);
+            RectTransform row = Line(column, "demos.record");
+            Pick(row, Lang.T("settings.on"), () => Demos.DemoRecord, delegate { Demos.DemoRecord = true; Demos.Save(); });
+            Pick(row, Lang.T("settings.off"), () => !Demos.DemoRecord, delegate { Demos.DemoRecord = false; Demos.Save(); });
+            Limit(column, "demos.most", DemoStore.Counts, Demos.DemoMost, count => count.ToString(), delegate(int chosen) { Demos.DemoMost = chosen; });
+            Limit(column, "demos.space", DemoStore.Megabytes, Demos.DemoMegabytes, size => size < 1024 ? size + " MB" : size / 1024 + " GB", delegate(int chosen) { Demos.DemoMegabytes = chosen; });
+            Text about = Label(column, Lang.T("demos.settings_note"), 13, Muted, 60); about.alignment = TextAnchor.UpperLeft;
+            about.horizontalOverflow = HorizontalWrapMode.Wrap;
+        }
+
+        // The usual choices, and the player's own when the profile has another.
+        private static void Limit(Transform column, string text, int[] usual, int now, Func<int, string> shown, Action<int> choose)
+        {
+            var values = new List<int>(usual);
+            if (!values.Contains(now)) values.Insert(0, now);
+            Dropdown list = Choice(Line(column, text), text, "", delegate(int chosen) { choose(values[chosen]); Demos.Save(); });
+            Flexible(list.transform, 1);
+            Fill(list, values.ConvertAll(value => value == 0 ? Lang.T("settings.no_limit") : shown(value)), values.IndexOf(now));
         }
 
         private Button Pick(Transform row, string text, Func<bool> chosen, Action choose)

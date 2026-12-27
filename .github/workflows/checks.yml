@@ -40,6 +40,9 @@ jobs:
         run: bash native/tests/raknet.sh
       - name: Battle guard and file tests
         run: bash native/tests/run.sh
+      - name: Tests kept in the private repository
+        if: hashFiles('redacted/ci.sh') != ''
+        run: bash ../../redacted/ci.sh
       - name: Bots' decisions and sailing
         run: native/bin/promod-battle --self-test-bots && bash native/tests/bot_sailing.sh
       - name: Client logic

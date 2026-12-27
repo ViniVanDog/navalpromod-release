@@ -29,6 +29,8 @@ namespace Promod.Client
             public bool FavouritesOnly, AutoUpdates, Busy;
             public string Notice, Update, UpdateStatus, Empty, Name;
             public List<Server> Servers = new List<Server>();
+            public List<DemoRow> Demos = new List<DemoRow>();
+            public string DemoCount;
             public int FlagCode;
         }
 
@@ -76,7 +78,7 @@ namespace Promod.Client
         // The pages are canvases of their own, beside this one.
         private void OnDestroy()
         {
-            foreach (Canvas page in new[] { serversPage, localPage, captainPage }) if (page != null) Destroy(page.gameObject);
+            foreach (Canvas page in new[] { serversPage, localPage, captainPage, demosPage }) if (page != null) Destroy(page.gameObject);
         }
 
         // Where the loadouts go: screen pixels, top-left origin.
@@ -94,7 +96,7 @@ namespace Promod.Client
         {
             if (shown == visible && blocked == behindWindow) return;
             shown = visible; blocked = behindWindow;
-            if (!visible) { ClosePrompt(); lastClicked = null; }
+            if (!visible) { ClosePrompt(); CloseDemoPrompt(); lastClicked = null; }
             Pages();
         }
 
@@ -104,7 +106,8 @@ namespace Promod.Client
             UiKit.Show(serversPage, shown && model.Page == BrowserPage.Servers);
             UiKit.Show(localPage, shown && model.Page == BrowserPage.Local);
             UiKit.Show(captainPage, shown && model.Page == BrowserPage.Captain);
-            if (blocked) foreach (Canvas each in new[] { canvas, serversPage, localPage, captainPage }) each.GetComponent<GraphicRaycaster>().enabled = false;
+            UiKit.Show(demosPage, shown && model.Page == BrowserPage.Demos);
+            if (blocked) foreach (Canvas each in new[] { canvas, serversPage, localPage, captainPage, demosPage }) each.GetComponent<GraphicRaycaster>().enabled = false;
         }
 
         // -- building -----------------------------------------------------------
@@ -121,9 +124,10 @@ namespace Promod.Client
             RectTransform head = Row(root, "Head", 36);
             Text title = Label(head, "NAVAL ACTION PROMOD", 24, Gold, 0); UiKit.Width(title.transform, 360);
             Text version = Label(head, Version.Text, 14, Muted, 0); UiKit.Width(version.transform, 70);
-            serversTab = ButtonAt(head, Lang.T("browser.servers"), delegate { OpenPage(BrowserPage.Servers); }, Blue, 0); UiKit.Width(serversTab.transform, 150);
+            serversTab = ButtonAt(head, Lang.T("browser.servers"), delegate { OpenPage(BrowserPage.Servers); }, Blue, 0); UiKit.Width(serversTab.transform, 130);
             localTab = ButtonAt(head, Lang.T("local.tab"), delegate { OpenPage(BrowserPage.Local); }, CardColour, 0); UiKit.Width(localTab.transform, 170);
-            captainTab = ButtonAt(head, Lang.T("browser.captain"), delegate { OpenPage(BrowserPage.Captain); }, CardColour, 0); UiKit.Width(captainTab.transform, 150);
+            captainTab = ButtonAt(head, Lang.T("browser.captain"), delegate { OpenPage(BrowserPage.Captain); }, CardColour, 0); UiKit.Width(captainTab.transform, 130);
+            demosTab = ButtonAt(head, Lang.T("demos.tab"), delegate { OpenPage(BrowserPage.Demos); }, CardColour, 0); UiKit.Width(demosTab.transform, 120);
             Flexible(Node(head, "Gap"), 1);
             update = ButtonAt(head, "", delegate { OpenRelease(); }, CardColour, 0); UiKit.Width(update.transform, 220);
             auto = ButtonAt(head, "", delegate { ToggleAuto(); }, CardColour, 0); UiKit.Width(auto.transform, 230);
@@ -136,6 +140,7 @@ namespace Promod.Client
             serversPage = Page("Servers", out serversArea); BuildServers(serversArea);
             localPage = Page("Local", out localArea); BuildLocal(localArea);
             captainPage = Page("Captain", out captainArea); BuildCaptain(captainArea);
+            demosPage = Page("Demos", out demosArea); BuildDemos(demosArea);
             Canvas.ForceUpdateCanvases();
             Place();
         }
@@ -152,7 +157,7 @@ namespace Promod.Client
         private void Place()
         {
             var corners = new Vector3[4]; room.GetWorldCorners(corners);
-            foreach (KeyValuePair<Canvas, RectTransform> page in new Dictionary<Canvas, RectTransform> { { serversPage, serversArea }, { localPage, localArea }, { captainPage, captainArea } })
+            foreach (KeyValuePair<Canvas, RectTransform> page in new Dictionary<Canvas, RectTransform> { { serversPage, serversArea }, { localPage, localArea }, { captainPage, captainArea }, { demosPage, demosArea } })
             {
                 Fit(page.Key);
                 Vector2 at = corners[0] / page.Key.scaleFactor, size = (corners[2] - corners[0]) / page.Key.scaleFactor;
@@ -319,10 +324,11 @@ namespace Promod.Client
             model = next;
             Fit(canvas);
             Place();
-            if (turned) { ClosePrompt(); Pages(); if (next.Page == BrowserPage.Captain) ToOwnFlag(); }
+            if (turned) { ClosePrompt(); CloseDemoPrompt(); Pages(); if (next.Page == BrowserPage.Captain) ToOwnFlag(); }
             SetColour(serversTab, next.Page == BrowserPage.Servers ? Blue : CardColour);
             SetColour(localTab, next.Page == BrowserPage.Local ? Blue : CardColour);
             SetColour(captainTab, next.Page == BrowserPage.Captain ? Blue : CardColour);
+            SetColour(demosTab, next.Page == BrowserPage.Demos ? Blue : CardColour);
             Line(notice, next.Notice); Line(updateStatus, next.UpdateStatus);
             bool news = !string.IsNullOrEmpty(next.Update);
             if (update.gameObject.activeSelf != news) update.gameObject.SetActive(news);
@@ -330,6 +336,7 @@ namespace Promod.Client
             Caption(auto, next.AutoUpdates ? Lang.T("browser.automatic_updates_on") : Lang.T("browser.automatic_updates_off"));
             if (next.Page == BrowserPage.Captain) ShowCaptain();
             else if (next.Page == BrowserPage.Local) MarkLocal();
+            else if (next.Page == BrowserPage.Demos) ShowDemos();
             else ShowServers();
         }
 
@@ -381,6 +388,7 @@ namespace Promod.Client
             if (update.gameObject.activeSelf)
                 update.targetGraphic.color = Color.Lerp(CardColour, Gold, .25f + .5f * Mathf.PingPong(Time.unscaledTime * 1.4f, 1));
             if (promptAddress != null && Input.GetKeyDown(KeyCode.Escape)) ClosePrompt();
+            if (demoAsked != null && Input.GetKeyDown(KeyCode.Escape)) CloseDemoPrompt();
         }
 
         private static void Set(Text text, string value) { if (text.text != (value ?? "")) text.text = value ?? ""; }

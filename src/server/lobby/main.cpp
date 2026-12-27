@@ -84,7 +84,7 @@ struct ArenaPack {
           client(root_ / "client" / "promod-arenas.zip") {
         manifest = json::parse(read_file(root / "server" / "manifest.json"));
         for (const fs::path& path : {catalogue, heightmap, client})
-            if (!fs::is_regular_file(path))
+            if (!fs::is_regular_file(path) && !(path == heightmap && manifest.contains("land")))
                 throw PromodError("arena pack " + root.u8string() + ": " + path.filename().u8string() + " missing");
     }
 
@@ -120,7 +120,7 @@ struct ArenaPack {
 
 bool isclose_one(double value) { return std::fabs(value - 1.0) <= 1e-9 * std::max(std::fabs(value), 1.0); }
 
-std::vector<std::string> listener_command(const Config& config, const ArenaPack& pack, double units) {
+std::vector<std::string> listener_command(const Config& config, const fs::path& heightmap, double units) {
     if (!fs::is_regular_file(config.listener))
         throw PromodError("battle listener " + config.listener.u8string() + " not built; run native/build.sh");
     std::vector<std::string> command = {config.listener.u8string(), "--bind", config.bind,
@@ -128,7 +128,7 @@ std::vector<std::string> listener_command(const Config& config, const ArenaPack&
                                         "--ship-data", game("extracted/ships").u8string(),
                                         "--combat-data", game("extracted/combat").u8string(),
                                         "--item-catalog", game("extracted/items/modules.txt").u8string(),
-                                        "--heightmap", pack.heightmap.u8string(), "--units-per-pixel", float_repr(units),
+                                        "--heightmap", heightmap.u8string(), "--units-per-pixel", float_repr(units),
                                         "--sailing-model", config.sailing_model};
     if (config.sailing_model == "nostalgia") {
         if (config.nostalgia_database && config.nostalgia_ship_data) {
@@ -225,17 +225,33 @@ int run(const fs::path& config_path, long parent_pid, bool check) {
     config.game_build = use_gamedata(config);
     if (config.rules) set_ruleset_dir(config.rules->folder);
     const ArenaPack pack(config.arenas);
+    Land land(pack.manifest, config.arenas / "server", (check ? config.state / "check" : config.state) / "land");
     const std::shared_ptr<const Economy> economy = Economy::load();
     PromodOptions options;
     options.catalogue = pack.catalogue;
+    options.arena_ready = [&land](const std::string& arena) { return land.ready(arena); };
     options.directory = check ? config.state / "check" : config.state;  // no careers of its own to touch
     options.host = config.public_ip.empty() ? "127.0.0.1" : config.public_ip;
     options.port = config.port;
     options.hulls = load_hulls(*economy);
     options.intermission = config.intermission;
+    options.vote_seconds = config.vote_seconds;
     options.round_minutes = config.round_minutes;
     options.allow_preview = config.allow_preview;
     options.visitors_watch = config.visitors_watch;
+    DemoSettings demo;
+    demo.record = config.demo_record && !check;
+    demo.most = config.demo_most;
+    demo.megabytes = config.demo_megabytes;
+    demo.game_build = config.game_build;
+    demo.server = config.name;
+    if (config.rules)
+        demo.rules = {{"id", config.rules->id}, {"label", config.rules->label}, {"hash", config.rules->hash}, {"values", config.rules->values}};
+    demo.arena = pack.client;
+    demo.arena_sha = sha256_hex(read_file(pack.client));
+    if (!check) demo.key = DemoKey::open(config.state / "demo.key");
+    if (demo.key) log_info("demos are signed with the key " + demo.key->fingerprint() + " (docs/hosts/Demos as evidence.md)");
+    options.demos = std::make_shared<Demos>(std::move(demo), config.state);
     options.bots = config.bots;
     options.daylight_hold = config.daylight_hold;
     if (config.spawn_random) {
@@ -266,7 +282,11 @@ int run(const fs::path& config_path, long parent_pid, bool check) {
         }
     }
     Promod promod(options);
-    promod.command = listener_command(config, pack, pack.units_per_pixel(promod.maps));
+    promod.command = listener_command(config, land.file(), pack.units_per_pixel(promod.maps));
+    if (options.demos->recording()) {
+        promod.command.insert(promod.command.end(), {"--demo-order", fs::absolute(options.demos->order()).u8string()});
+        log_info("recording every round in " + (config.state / "demos").u8string() + " ([demos] record)");
+    }
     std::shared_ptr<SteamBridge> bridge;
     if (config.verify_steam) {
         const int game_port = config.steam_game_port ? config.steam_game_port : config.port + 100;
@@ -293,6 +313,7 @@ int run(const fs::path& config_path, long parent_pid, bool check) {
         log_warning("[server] max_players " + std::to_string(config.max_players) + " is less than the " + std::to_string(2 * largest) +
                     " captains of this ruleset's largest battle");
     App app(config, promod, gate, pack.client);
+    app.land = &land;
     app.admin_token = admin_token(config.state);
     // Before the HTTP servers start: their threads read app.updates (/info),
     // and it must outlive them (destroyed after them, in reverse order).

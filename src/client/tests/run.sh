@@ -18,6 +18,11 @@ python3 "$here/../../tools/sign_release.py" sign "$sample" --key "$sample/key.pe
     --download-base "https://github.com/o/r/releases/download/v{version}/" > /dev/null
 export PROMOD_SIGNED_SAMPLE="$sample"
 export PROMOD_LOADER_SOURCES="$here/../loader"
+# Where the arena maker cut its Caribbean arenas, and their hashes (no heights).
+export PROMOD_CARIBBEAN_PIECES="$here/caribbean-pieces.json"
+# Answers of a real lobby, a few of each kind (names made up), for the checks
+# of what a hostile server may send. PROMOD_DAMAGED: how many damaged ones.
+export PROMOD_LOBBY_ANSWERS="${PROMOD_LOBBY_ANSWERS:-$here/lobby-answers.jsonl}"
 dotnet "$here/bin/promod-client-tests.dll"
 # The installer's copy logic on fake game folders, and the engine fixes found
 # by pattern on made-up bytes (PROMOD_CLONE_DIR: a btrfs or XFS folder, to

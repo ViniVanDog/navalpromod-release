@@ -94,6 +94,7 @@ struct SpawnSettings {
 struct RosterHead {
     std::optional<std::pair<json, json>> terrain_centre;  // world x, z (as in the catalogue)
     std::optional<std::string> generation, campaign;
+    std::string luck;  // the round's shot luck ("#luck", native/common/shot_luck.h); "": the battle server's own chance
     std::map<long long, long long> cosmetic_ranks;  // slot -> 0..11
     std::map<long long, std::string> addresses;     // slot -> IP
     // Each captain's join token (seat_token), required by the battle

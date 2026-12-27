@@ -61,7 +61,7 @@ compile() {
     esac
 }
 export -f compile
-zlib=(adler32 crc32 inffast inflate inftrees zutil)
+zlib=(adler32 crc32 deflate inffast inflate inftrees trees zutil)
 # shellcheck disable=SC2016  # "$1" is the inner bash's own argument
 {
     for name in "${zlib[@]}"; do printf '%s\0' "$third/zlib/$name.c"; done

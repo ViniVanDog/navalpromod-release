@@ -10,13 +10,20 @@ the installer only reads it, and the copy's files are its own
 - `Client_Data/Managed/Assembly-CSharp.dll`, patched from
   `Assembly-CSharp.pristine.dll` (`src/client/patcher`). Every change finds
   its method by name and checks its shape first (`PatchVerifier`):
-  - six hooks into the loader (`PromodPatches.cs`):
+  - hooks into the loader (`PromodPatches.cs`):
     `ClientApplicationStateManager.Start` (attach the loader),
     `LoginUUI.Start` (the server browser instead of the shard list and the
     Steam login), `BackendBattleAdapter.DoLeaveBattle` and
     `BackendMonitorAdapter.KickMe` (back to the browser, no backend),
     `FlagController.LoadDLCFlag` (any nation's flag, Promod's own flags),
-    and the two battle HUD `Update`s (the lobby panel owns the mouse);
+    the two battle HUD `Update`s (the lobby panel owns the mouse),
+    `ClientShipController.SendInputContent`, `ClientShipInput.UpdateInput`,
+    `ClientShipInput.MakeForceFire` and `ClientShipsManager.SendEventImpl`
+    (each helm message, shot and broadside key says where the guns point and
+    where the captain looks, for the server's limits on both; `GunAim.cs`), and
+    `BattleDispatcher.Deliver`, `RakNetClientConnectionManager.SendData` and
+    `RakNetClientConnectionManager.Connect` (demos: battle messages are
+    recorded, and a demo played back opens no connection; `DemoHooks.cs`);
   - `ShipFiringSmoke.Spawn` made to do nothing (`PromodPatches.cs`): no
     lingering cloud after a broadside; each gun keeps its own smoke;
   - the paths that report to the game's own servers, made to do nothing
@@ -35,7 +42,7 @@ the installer only reads it, and the copy's files are its own
 The usual way to mod a Unity game without editing its files is a proxy DLL
 (Unity Doorstop: a `winhttp.dll` beside `Client.exe` that starts a managed
 entry point before the game) and a run-time detour library (Harmony 2 or
-HarmonyX) that rewrites the six methods in memory.
+HarmonyX) that rewrites those methods in memory.
 
 What it would save: `Assembly-CSharp.dll` stays stock, so a Steam update
 can be played by the copy at once, and nothing needs patching again after a

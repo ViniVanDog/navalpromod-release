@@ -47,6 +47,10 @@ struct ModuleSlot {
     std::string slot_name;
     std::string template_name;
     float base_hp;
+    // What base_hp was before the ship's upgrades (materialize_external_base_hp;
+    // 0: they do not change it). Other captains are shown their hit points
+    // out of this, so the total does not give the upgrades away.
+    float plain_base_hp = 0.0f;
     // Hit points for structural modules; for cannons the gun count, for crew
     // the crew count, for kits the uses, for skills the level.
     float current_hp;
@@ -148,6 +152,7 @@ struct ShipLoadout {
 struct CannonLocator {
     float x, y, z;
     int side_index;
+    float qx, qy, qz, qw;
 };
 
 // DeckStructure.decks in prefab order; the array index is StructureDeckIndex,
@@ -312,5 +317,17 @@ std::int32_t slot_id(const std::string& slot_name);
 // catalog, sorted.
 std::vector<std::string> spawnable_presets(
     const std::string& database_dir, const std::string& ship_dir);
+
+// How high each deck's muzzles stand (tools/extract/extract_muzzles.py): the
+// client measures a captain's range from there (ShipDeck.altitude), the
+// prefab's own height raised to the muzzle of the cannon model fitted.
+struct Muzzles {
+    struct Deck { double altitude = 0.0; std::string models; };  // f, s, d or - for each gun
+    std::map<std::pair<std::string, std::size_t>, Deck> decks;   // hull and deck
+    std::map<std::pair<char, std::string>, std::array<float, 3>> guns;  // model and cannon module template
+    double altitude(const std::string& visual, std::size_t deck, const DeckLayoutDeck& layout, const std::string& cannon) const;
+};
+// Read once per folder; nullptr with `error` when it is missing or damaged.
+std::shared_ptr<const Muzzles> load_muzzles(const std::string& combat_dir, std::string& error);
 
 }  // namespace naval

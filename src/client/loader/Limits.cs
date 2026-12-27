@@ -33,6 +33,14 @@ namespace Promod.Client
         // the stack. Real answers nest < 15.
         public const int MaxJsonDepth = 64;
 
+        // A whole number (long) takes: JSON may hold one longer than that,
+        // which the cast would throw on.
+        public static bool IsWhole(JToken given)
+        {
+            JValue value = given as JValue;
+            return value != null && (value.Value is long || value.Value is int);
+        }
+
         // A JSON object from a server or a file it sent: at most MaxJsonDepth
         // deep, nothing but whitespace or comments after it. Throws like
         // JObject.Parse when it is not one.
@@ -41,6 +49,7 @@ namespace Promod.Client
             using (JsonTextReader reader = new JsonTextReader(new StringReader(text ?? string.Empty)))
             {
                 reader.MaxDepth = MaxJsonDepth;
+                reader.DateParseHandling = DateParseHandling.None;   // a name that looks like a date is a name
                 JObject value = JObject.Load(reader);
                 while (reader.Read())
                     if (reader.TokenType != JsonToken.Comment)
@@ -80,6 +89,32 @@ namespace Promod.Client
         public static long ArenaDownload(long advertised)
         {
             return advertised > 0 && advertised < MaxArenaPack ? advertised : MaxArenaPack;
+        }
+    }
+
+    // When to stop waiting for an HTTP answer: the game's web library has no
+    // limit of its own on one read as it streams in, so a server that sends a
+    // byte now and then would hold the join, or the lobby's every call, for
+    // good. Counts the time the game runs, a frame a moment at most: while a
+    // scene loads nothing is delivered, and the server is not to blame.
+    internal sealed class AnswerClock
+    {
+        public const double LongestFrame = .5;
+        private readonly double whole, idle;
+        private double waited, quiet;
+
+        // Seconds for the whole answer, and between two parts of it.
+        public AnswerClock(double whole, double idle) { this.whole = whole; this.idle = idle; }
+
+        public void Heard() { quiet = 0; }
+
+        // A frame later: whether the wait is over.
+        public bool Over(double frame)
+        {
+            double passed = Math.Max(0, Math.Min(LongestFrame, frame));
+            waited += passed;
+            quiet += passed;
+            return waited >= whole || quiet >= idle;
         }
     }
 
@@ -147,12 +182,14 @@ namespace Promod.Client
     // lobby can have, and nothing nests deeper than a real state does.
     internal static class LobbyState
     {
-        public const int MaxSlots = 64, MaxTeams = 2, MaxList = 256, MaxProperties = 512, MaxDepth = 12, MaxString = 4096;
+        public const int MaxSlots = 64, MaxTeams = 2, MaxList = 256, MaxProperties = 512, MaxDepth = 12, MaxString = 300;
 
         public static JObject Clean(JObject state)
         {
             if (state == null) return null;
+            JToken seals = DemoProof.Fit(state["demoSeals"]);
             JObject clean = (JObject)Bound(state, 0);
+            if (seals != null) clean["demoSeals"] = seals; else clean.Remove("demoSeals");
             Cap(clean["slots"] as JArray, MaxSlots);
             Cap(clean["teams"] as JArray, MaxTeams);
             JObject draft = clean["draft"] as JObject;
@@ -165,7 +202,10 @@ namespace Promod.Client
         public static JObject CleanInPlace(JObject state)
         {
             if (state == null) return null;
+            // A long text on purpose, signed as it stands: it has limits of its own.
+            JToken seals = DemoProof.Fit(state["demoSeals"]);
             JObject clean = (JObject)Trim(state, 0);
+            if (seals != null) clean["demoSeals"] = seals; else clean.Remove("demoSeals");
             Cap(clean["slots"] as JArray, MaxSlots);
             Cap(clean["teams"] as JArray, MaxTeams);
             JObject draft = clean["draft"] as JObject;

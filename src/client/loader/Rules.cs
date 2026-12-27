@@ -39,6 +39,12 @@ namespace Promod.Client
             return fromGameMenu ? LeaveAction.LeaveServer : LeaveAction.BackToLobby;
         }
 
+        // Which choices a vote has: its cards are built again only when these change, not with each vote.
+        public static string VoteKey(string on, JArray choices)
+        {
+            return on == null || choices == null ? "" : on + "=" + string.Join("|", choices.Select(c => c.Value<string>("set") + ":" + c.Value<string>("map")).ToArray());
+        }
+
         // The battle server closes the last round's connections when the next round
         // is ready. The game takes that for a lost connection: its window says 60 s to
         // a kick, and it leaves after 10 s. Not lost: the round is over (no phase but

@@ -105,6 +105,7 @@ void apply_ruleset(Config& config, const Ruleset& ruleset) {
     config.nostalgia_table = ruleset.files.at("nostalgia_sailing.tsv");
     // Optional in a ruleset: left out, the defaults in config.h.
     const auto optional = [&](const char* key, const json& fallback) { return v.contains(key) ? v.at(key) : fallback; };
+    config.vote_seconds = optional("format.voteSeconds", 15).get<double>();
     config.auto_grow = optional("format.autoGrow", false).get<bool>();
     config.daylight_hold = optional("battle.daylight", "sweep").get<std::string>() == "hold";
     config.spawn_random = optional("battle.spawnRandom", true).get<bool>();
@@ -194,7 +195,7 @@ Config load_config(const fs::path& path, const std::optional<fs::path>& ruleset_
         return Section{found == ini.end() ? nullptr : &found->second};
     };
     const Section server = section("server"), paths = section("paths"), master = section("master"),
-                  update = section("update");
+                  update = section("update"), demos = section("demos");
     const fs::path base = fs::absolute(path).parent_path();
     Config config;
     try {
@@ -240,6 +241,9 @@ Config load_config(const fs::path& path, const std::optional<fs::path>& ruleset_
         config.network_only = to_bool(server.get("network_only", "off"), "network_only");
         config.networks = split_list(server.get("networks", ""));
         config.maps = split_list(server.get("maps", ""));
+        config.demo_record = to_bool(demos.get("record", "off"), "record");
+        config.demo_most = parse_int(demos.get("most", std::to_string(config.demo_most)), "most");
+        config.demo_megabytes = parse_int(demos.get("megabytes", std::to_string(config.demo_megabytes)), "megabytes");
         config.masters = split_list(master.get("urls", ""));
         config.update_auto = trim(update.get("auto", config.update_auto));
         config.update_delay_days =
@@ -294,6 +298,8 @@ void validate(const Config& config) {
     for (const auto& [key, value] : scales)
         if (!(value >= 0 && value <= 10)) throw PromodError(std::string(key) + " must be 0-10");
     if (config.repair_uses < 0 || config.repair_uses > 100) throw PromodError("repair_uses must be 0-100");
+    if (config.demo_most < 0 || config.demo_most > 100000 || config.demo_megabytes < 0 || config.demo_megabytes > 10000000)
+        throw PromodError("[demos] most must be 0-100000 and megabytes 0-10000000 (0: no limit)");
     for (const std::string& url : config.masters)
         if (!starts_with(url, "http://") && !starts_with(url, "https://"))
             throw PromodError("master urls must start with http:// or https://");

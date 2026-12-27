@@ -73,6 +73,7 @@ namespace Promod.Client
             browser.ToggleAuto = delegate { if (Updater.Auto) Updater.SetAuto(false); else confirmAuto = true; Changed(); };   // asked in a dialog first
             browser.ToggleFavouritesOnly = delegate { favouritesOnly = !favouritesOnly; Changed(); };
             browser.OpenPage = OpenPage;
+            DemoButtons();
             if (!localLoaded) { localLoaded = true; LocalServer.Load(localChoices); }
             browser.Local = localChoices; browser.LocalArenas = LocalArenas;
             browser.PlayLocal = PlayLocal; browser.StopLocal = StopLocal;
@@ -132,6 +133,7 @@ namespace Promod.Client
         private void OpenPage(BrowserPage next)
         {
             if (next != page) loadoutModel = null;   // a server's lobby may have saved other books
+            if (next == BrowserPage.Demos && next != page) LookAtDemos();   // files may have come or gone
             page = next;
             Changed();
         }
@@ -161,6 +163,7 @@ namespace Promod.Client
                     : null,
                 Name = profile.Name, FlagCode = Flags.Shown(profile.Flag),
             };
+            if (page == BrowserPage.Demos) DemoPage(model);
             if (page != BrowserPage.Servers) return model;
             foreach (ServerEntry entry in servers.Values)
                 if (BrowserRules.Shows(entry.Address, entry.FromMaster || entry.FromLan, entry.Info != null, profile.Favourites, profile.History, favouritesOnly))

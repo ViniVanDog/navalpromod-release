@@ -101,6 +101,7 @@ namespace Promod.Client
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
             label.verticalOverflow = VerticalWrapMode.Overflow;
             label.raycastTarget = false;
+            label.supportRichText = false;   // names from the server: no tag of theirs opens
             RectTransform rect = label.rectTransform;
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;

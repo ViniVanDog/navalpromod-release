@@ -18,7 +18,7 @@ namespace promod {
 // 3: the client sends a per-server derived key (HMAC-SHA256 of its own key
 // over the server address, see docs/devs/HTTP protocol.md), never its raw
 // key; older protocols are refused.
-constexpr long long kProtocol = 4;  // 4: from 0.1.2, so older clients are asked to update
+constexpr long long kProtocol = 5;  // 5: from 0.1.3, whose helm messages report the aim; older clients are asked to update
 constexpr std::size_t kNameLength = 24;
 // Characters no nickname may hold: roster/command field separators and the
 // battle server's roster wildcards.

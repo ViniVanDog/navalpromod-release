@@ -33,11 +33,13 @@ namespace Promod.Client
         private Image backdrop, panelBack;
         private RectTransform bodyArea, rosterArea;
         private GameObject resultsWindow;
+        private VotePanel votePanel;   // after the results: the next round's set, then its map
+        private Button voteAgain;      // back to a vote closed
         private Transform resultsBody;
         private Text resultTitle, resultInfo;
         private Button lastResults;
         private JObject lastResult;
-        private string resultGeneration = "";
+        private string resultGeneration = "", voteShown = "";   // the round whose votes took the results' place
         private Text title, clock, compact, notice, draftTitle, draftHint;
         private Transform draftGrid;
         private Dropdown shipSelector;
@@ -69,6 +71,7 @@ namespace Promod.Client
         // What waits on this player blinks: his turn's prompt and the button to press.
         private bool blinkNotice, blinkDraft;
         private readonly Dictionary<Image, Color> blinkBase = new Dictionary<Image, Color>();
+        private Image arenaSmall, arenaLarge;   // the arena in the header, and large while the mouse is on it
         private Button careerButton;
         private Image careerFill;
         private GameObject careerPopup;
@@ -76,6 +79,9 @@ namespace Promod.Client
         private string inspectedCareer = "";
         private JObject perks;
         private bool equipmentLocked;
+
+        // The server left, or the language changed, in the middle of a vote.
+        private void OnDestroy() { if (votePanel != null) votePanel.DropPictures(); }
 
         public static PromodPanelView Create(Transform parent, Action<JObject> request)
         {
@@ -93,7 +99,7 @@ namespace Promod.Client
 
         public void Toggle()
         {
-            visible = !visible; full.SetActive(visible); mini.SetActive(!visible && !InBattle);
+            visible = !visible; if (!visible) arenaLarge.gameObject.SetActive(false); full.SetActive(visible); mini.SetActive(!visible && !InBattle);
             if (!visible && careerPopup != null) careerPopup.SetActive(false);
             if (visible && state != null) RefreshTeams();
             PromodPanel.SyncBattleInput();
@@ -146,8 +152,12 @@ namespace Promod.Client
             // A seated captain sees the draft open, wherever the panel was.
             if (Phase != lastPhase && Rules.NextRoundBegun(Phase)) resultsWindow.SetActive(false);
             if (Phase != lastPhase && Seat != null && (Phase == "draft-bans" || Phase == "loadout")) visible = true;
+            if (votePanel.Show(value, pending) && Seat != null) visible = true;
+            if (votePanel.Shown && resultsWindow.activeSelf && voteShown != resultGeneration) { voteShown = resultGeneration; resultsWindow.SetActive(false); }
+            voteAgain.gameObject.SetActive(votePanel.Closed);
             if (value.Value<bool>("inBattle") && !inBattle) visible = true;   // nothing else is on screen
             wasInBattle = inBattle; wasDead = dead; lastPhase = Phase;
+            if (!visible) arenaLarge.gameObject.SetActive(false);   // hidden, it never hears that the mouse left
             full.SetActive(visible); mini.SetActive(!visible && !InBattle);
             PromodPanel.SyncBattleInput();
             if (!visible && careerPopup != null) careerPopup.SetActive(false);
@@ -161,6 +171,10 @@ namespace Promod.Client
             }
             bool joining = Rules.PicksTeam(Seat != null, own != null, Phase);
             bodyArea.gameObject.SetActive(!joining);
+            Sprite arena = joining ? null : ArenaPictures.Of(value.Value<string>("mapId"));   // the team pick shows it itself
+            if (arenaSmall.sprite != arena) arenaSmall.sprite = arenaLarge.sprite = arena;
+            if (arenaSmall.gameObject.activeSelf != (arena != null)) arenaSmall.gameObject.SetActive(arena != null);
+            if (arena == null) arenaLarge.gameObject.SetActive(false);
             backdrop.enabled = joining && backdrop.sprite != null; panelBack.color = backdrop.enabled ? new Color(Ink.r, Ink.g, Ink.b, .55f) : Ink;
             teamPick.Shown = joining; rosterArea.gameObject.SetActive(!joining); draftBox.SetActive(!joining && Drafting);
             fitBox.SetActive(!joining && !Drafting && Phase != "intermission");
@@ -413,11 +427,12 @@ namespace Promod.Client
             if (engaging && idle < 60)
                 engage = "   " + (idle <= 0 ? Lang.T("lobby.no_engagement_hull_giving_way") : Lang.T("lobby.no_engagement", Clock(idle)));
             string label = active ? "" : PhaseLabel() + " ";
+            votePanel.Clock(time, leftWhole);
             clock.text = Phase == "waiting" || Phase == "" ? "" : label + time + added;
             compact.text = (active ? "" : PhaseLabel() + " ") + time + added + engage + "   ·   F8";
             // In battle the native timer panel carries "<map> - F8" (and the
             // no-combat warning) in place of "Patrulha solo"; no extra bar.
-            PromodPanel.BattleTitle((state.Value<string>("map") ?? "Promod") + (engage.Length > 0 ? "  ·" + engage : "") + " - F8");
+            PromodPanel.BattleTitle((RichText.Plain(state.Value<string>("map"), 60) ?? "Promod") + (engage.Length > 0 ? "  ·" + engage : "") + " - F8");
             compact.color = engage.Length > 0 ? new Color(1, .6f, .45f) : Color.white;
             if (Drafting && draftTitle != null) draftTitle.text = DraftTitle() + "   " + time;
         }
@@ -461,6 +476,7 @@ namespace Promod.Client
             resultsBody = Row(box, "Estatísticas por equipe", 0); Flexible(resultsBody, 1, true);
             ButtonAt(box, Lang.T("lobby.continue"), delegate { resultsWindow.SetActive(false); PromodPanel.SyncBattleInput(); }, Blue, 36);
             resultsWindow = box.gameObject; resultsWindow.SetActive(false);
+            votePanel = new VotePanel(full.transform, send, delegate { voteAgain.gameObject.SetActive(true); });
         }
 
         private void ShowResults()
@@ -540,6 +556,16 @@ namespace Promod.Client
             panel.offsetMin = panel.offsetMax = Vector2.zero;
             panelBack = panel.gameObject.AddComponent<Image>(); panelBack.color = Ink; VBox(panel, 4, 6);
             RectTransform header = Row(panel, "Header", 38);
+            RectTransform small = Rect(header, "Arena"); Width(small, 38); arenaSmall = small.gameObject.AddComponent<Image>(); arenaSmall.preserveAspect = true;
+            small.gameObject.AddComponent<Pointer>().Over = delegate(bool over)
+            {
+                arenaLarge.gameObject.SetActive(over && arenaLarge.sprite != null);
+                arenaLarge.transform.SetAsLastSibling();
+            };
+            RectTransform large = Rect(full.transform, "Arena large"); large.anchorMin = large.anchorMax = large.pivot = new Vector2(0, 1);
+            large.anchoredPosition = new Vector2(20, -62); large.sizeDelta = new Vector2(512, 512);
+            arenaLarge = large.gameObject.AddComponent<Image>(); arenaLarge.raycastTarget = false; arenaLarge.preserveAspect = true;
+            small.gameObject.SetActive(false); large.gameObject.SetActive(false);
             title = Label(header, "PROMOD", 24, Gold, 0); Flexible(title.transform, 1);
             // The career and its rank bar sit in the header, between the
             // title and the phase clock.
@@ -641,6 +667,8 @@ namespace Promod.Client
             unseat = ButtonAt(footer, Lang.T("lobby.spectator"), delegate { Call("unseat"); }, Card, 40); Width(unseat.transform, 120);
             lastResults = ButtonAt(footer, Lang.T("lobby.last_result"), ShowResults, Card, 32); Width(lastResults.transform, 150);
             lastResults.gameObject.SetActive(false);
+            voteAgain = ButtonAt(footer, Lang.T("lobby.vote_open"), delegate { votePanel.Open(); voteAgain.gameObject.SetActive(false); }, Blue, 32); Width(voteAgain.transform, 120);
+            voteAgain.gameObject.SetActive(false);
             // The round ends for the team once every captain of it votes.
             concede = ButtonAt(footer, Lang.T("lobby.surrender_the_round"), delegate
             {

@@ -349,6 +349,7 @@ Promod::Promod(PromodOptions o) {
             }
         }
     }
+    arena_ready = o.arena_ready;
     min_per_team = std::max<long long>(1, std::min<long long>(kMaxTeamSize, o.min_per_team));
     ready_up = o.ready_up;
     auto_grow = o.auto_grow;
@@ -356,6 +357,7 @@ Promod::Promod(PromodOptions o) {
     own_sets_ = rules.at("sets");
     ready_up_timeout = std::max(0.0, o.ready_up_timeout);
     visitors_watch = o.visitors_watch;
+    demos = o.demos;
     bots = o.bots;
     bot_settings = o.bot_settings;
     daylight_hold = o.daylight_hold;
@@ -365,6 +367,7 @@ Promod::Promod(PromodOptions o) {
     host = o.host;
     port = o.port;
     intermission = o.intermission;
+    vote_seconds = o.vote_seconds;
     round_minutes = o.round_minutes;
     engagement = o.engagement ? *o.engagement : engagement_rules(rules);
     instance_id = o.instance_id;
@@ -569,31 +572,209 @@ void Promod::validate_ship(const json& preset) {
         throw PromodError("ship is outside this round's battle set", client_text("ship_outside_round"));
 }
 
-void Promod::advance() {
+// The sets, the one after the last round's first.
+std::vector<std::string> Promod::sets_next(const json& rotation) const {
+    const auto last = std::find(modes.begin(), modes.end(), get(rotation, "mode", json()));
+    std::vector<std::string> out = modes;
+    if (last != modes.end()) std::rotate(out.begin(), out.begin() + (last - modes.begin() + 1) % static_cast<std::ptrdiff_t>(modes.size()), out.end());
+    return out;
+}
+
+// A set's arenas in the catalogue's order, the one after the set's last arena
+// first; only those whose land is here, unless `any`.
+std::vector<std::size_t> Promod::arenas_next(const json& rotation, const std::string& set, bool any) const {
+    const json previous = get(get(rotation, "maps", json::object()), set, json());
+    std::vector<std::size_t> out;
+    std::size_t first = 0;
+    for (std::size_t i = 0; i < maps.size(); ++i) {
+        if (contains(maps[i].at("modes"), set) && (any || land_here(maps[i]))) out.push_back(i);
+        if (previous == maps[i].at("id")) first = out.size();
+    }
+    if (first < out.size()) std::rotate(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(first), out.end());
+    return out;
+}
+
+constexpr std::size_t kVoteChoices = 12;  // maps in a vote
+
+void Promod::go_to(const std::string& set, std::size_t arena_) {
     json state = ledger->rotation();
-    const json last = get(state, "mode", json());
-    std::size_t at = 0;
-    for (std::size_t i = 0; i < modes.size(); ++i)
-        if (last == modes[i]) at = (i + 1) % modes.size();
-    const std::string next = modes[at];
-    std::vector<std::string> ids;
-    for (const json& m : maps)
-        if (contains(m.at("modes"), next)) ids.push_back(m.at("id"));
     if (!state.contains("maps") || !state["maps"].is_object()) state["maps"] = json::object();
-    const json previous = get(state["maps"], next, json());
-    std::size_t pick = 0;
-    for (std::size_t i = 0; i < ids.size(); ++i)
-        if (previous == ids[i]) pick = (i + 1) % ids.size();
-    const std::string map_id = ids.at(pick);
-    mode = next;
-    for (std::size_t i = 0; i < maps.size(); ++i)
-        if (maps[i].at("id") == map_id) {
-            index = i;
-            break;
-        }
-    state["mode"] = next;
-    state["maps"][next] = map_id;
+    mode = set;
+    index = arena_;
+    state["mode"] = set;
+    state["maps"][set] = maps.at(arena_).at("id");
     ledger->save_rotation(state);
+}
+
+void Promod::advance() {
+    vote.reset();
+    vote_due = false;
+    const json rotation = ledger->rotation();
+    for (const bool any : {false, true})  // no arena has its land: as if all did
+        for (const std::string& set : sets_next(rotation)) {
+            const auto next = arenas_next(rotation, set, any);
+            if (!next.empty()) return go_to(set, next.front());
+        }
+    throw PromodError("no arena to sail");
+}
+
+// A set's arenas a vote may offer: those whose land is here, without the
+// battle just fought while the set has another. The rotation's next first.
+std::vector<std::size_t> Promod::arenas_to_vote(const std::string& set) const {
+    auto out = arenas_next(ledger->rotation(), set, false);
+    if (set == mode && out.size() > 1) out.erase(std::remove(out.begin(), out.end(), index), out.end());
+    return out;
+}
+
+// The first vote after a round: which set. False when there is nothing to choose.
+bool Promod::vote_on_set(double now) {
+    vote.reset();
+    if (vote_seconds <= 0 || present().empty()) return false;
+    NextVote made;
+    for (const std::string& set : sets_next(ledger->rotation()))
+        if (!arenas_to_vote(set).empty()) made.choices.push_back({set, std::nullopt, ""});
+    if (made.choices.empty()) return false;
+    if (made.choices.size() == 1) return vote_on_map(made.choices.front().set, now);
+    vote = std::move(made);
+    phase_deadline = now + vote_seconds;
+    return true;
+}
+
+// The second: up to twelve maps of that set, by turns a favourite of this
+// server's captains and one drawn at random (the least played would often be
+// the worst). False when it has only one, which is then next.
+bool Promod::vote_on_map(const std::string& set, double now) {
+    vote.reset();
+    auto left = arenas_to_vote(set);
+    if (left.size() == 1 || present().empty()) {
+        go_to(set, left.front());
+        return false;
+    }
+    const auto history = ledger->arena_history();
+    const auto past = [&](std::size_t arena_) {
+        const auto found = history.find({set, maps[arena_].at("id").get<std::string>()});
+        return found == history.end() ? Ledger::ArenaPast{} : found->second;
+    };
+    NextVote made;
+    while (made.choices.size() < kVoteChoices && !left.empty()) {
+        const bool favourite = made.choices.size() % 2 == 0;
+        // A favourite: its share of the votes cast when it was on offer. One never
+        // offered counts as an even share, so it goes before those passed over.
+        const auto score = [&](std::size_t arena_) {
+            const Ledger::ArenaPast was = past(arena_);
+            return favourite ? (static_cast<double>(was.votes) + 1) / (static_cast<double>(was.ballots) + kVoteChoices) : 0;
+        };
+        double best = score(left.front());
+        for (const std::size_t arena_ : left) best = std::max(best, score(arena_));
+        std::vector<std::size_t> equal;  // drawn by lot
+        for (const std::size_t arena_ : left)
+            if (score(arena_) == best) equal.push_back(arena_);
+        const std::size_t chosen = equal[static_cast<std::size_t>(std::stoull(hex_token(4), nullptr, 16) % equal.size())];
+        made.choices.push_back({set, chosen, !favourite ? "random" : past(chosen).votes > 0 ? "favourite" : ""});
+        left.erase(std::remove(left.begin(), left.end(), chosen), left.end());
+    }
+    vote = std::move(made);
+    phase_deadline = now + vote_seconds;
+    return true;
+}
+
+// At the end of the results, and of each vote: the next vote, or false once the
+// next battle is known. The most votes win, a tie the one listed first. No votes:
+// the rotation's set, and that set's next arena.
+bool Promod::next_vote(double now) {
+    if (!vote) {
+        const bool due = vote_due;
+        vote_due = false;
+        if (!due) {
+            advance();
+            return false;
+        }
+        const std::string before = mode;
+        const std::size_t last = index;
+        if (vote_on_set(now)) return true;
+        if (mode == before && index == last) advance();  // no vote, and none needed
+        return false;
+    }
+    const auto counts_ = vote_counts();
+    const std::size_t won = static_cast<std::size_t>(std::max_element(counts_.begin(), counts_.end()) - counts_.begin());
+    const NextVote done = *vote;
+    const std::string set = done.choices[won].set;
+    if (!done.on_map()) return vote_on_map(set, now);
+    vote.reset();
+    long long ballots = 0;
+    for (const long long count : counts_) ballots += count;
+    if (ballots == 0) {
+        go_to(set, arenas_to_vote(set).front());
+        return false;
+    }
+    for (std::size_t i = 0; i < counts_.size(); ++i)
+        ledger->add_history(set, maps[*done.choices[i].arena].at("id"), {counts_[i], ballots});
+    go_to(set, *done.choices[won].arena);
+    log_info("Promod: the captains voted for " + mode + " at " + arena().at("name").get<std::string>(), kSource);
+    return false;
+}
+
+// Votes per choice, of the captains still here and seated.
+std::vector<long long> Promod::vote_counts() const {
+    std::vector<long long> out(vote->choices.size(), 0);
+    const auto here = present();
+    for (const auto& [account, choice] : vote->cast) out[choice] += here.count(account) ? 1 : 0;
+    return out;
+}
+
+// The set in the first vote, the map in the second.
+void Promod::cast_vote(const std::string& account, const json& set, const json& map_) {
+    if (phase != "results" || !vote) throw PromodError("the vote is over", client_text("vote_over"));
+    if (!present().count(account)) throw PromodError("choose a team first", client_text("choose_team"));
+    for (std::size_t i = 0; i < vote->choices.size(); ++i) {
+        const NextVote::Choice& choice = vote->choices[i];
+        if (choice.arena ? map_ == maps[*choice.arena].at("id") : map_.is_null() && set == choice.set) {
+            vote->cast[account] = i;
+            return;
+        }
+    }
+    throw PromodError("that is not in this vote", client_text("vote_over"));
+}
+
+json Promod::vote_view(const std::string& account) const {
+    if (phase != "results" || !vote) return nullptr;
+    const auto counts_ = vote_counts();
+    const auto here = present();
+    const auto own = vote->cast.find(account);
+    json choices = json::array();
+    long long voted = 0;
+    for (std::size_t i = 0; i < counts_.size(); ++i) {
+        const auto& choice = vote->choices[i];
+        const json& spec = rules.at("sets").at(choice.set);
+        voted += counts_[i];
+        json shown{{"set", choice.set}, {"setLabel", get(spec, "label", json(choice.set))},
+                   {"votes", counts_[i]}, {"yours", own != vote->cast.end() && own->second == i}};
+        if (choice.arena) {
+            shown["map"] = maps[*choice.arena].at("id");
+            shown["name"] = maps[*choice.arena].at("name");
+            shown["why"] = choice.why;
+        } else {
+            shown["rates"] = spec.at("rates");
+        }
+        choices.push_back(std::move(shown));
+    }
+    return {{"on", vote->on_map() ? "map" : "set"}, {"choices", std::move(choices)}, {"voted", voted},
+            {"voters", static_cast<long long>(here.size())}, {"canVote", here.count(account) != 0}};
+}
+
+bool Promod::find_land() {
+    const bool here = land_here(arena());
+    if (!here && std::none_of(maps.begin(), maps.end(), [this](const json& m) { return land_here(m); })) {
+        failure = "waiting for the first player's game to send the arenas' land";
+        failure_text = client_text("waiting_for_land");
+        return false;
+    }
+    if (failure_text.id == "waiting_for_land") {
+        failure.clear();
+        failure_text = {};
+    }
+    if (!here) advance();
+    return true;
 }
 
 bool Promod::resume_rotation() {
@@ -1027,10 +1208,11 @@ void Promod::write_entries() {
     std::map<std::string, std::string> address;
     for (const auto& [token, player] : sessions) address[player.account] = player.address;
     RosterHead head;
-    const json& centre = arena().at("battleProfile").at("terrainCentre");
+    const json centre = battle_centre();
     head.terrain_centre = std::make_pair(centre.at(0), centre.at(1));
     head.generation = generation;
     head.campaign = campaign;
+    if (demos) head.luck = demos->luck(generation);
     if (seat_key.empty()) seat_key = hex_token(16);   // a round begun before this lobby kept one (tests)
     for (const auto& [account, slot] : assignments) {
         if (address.count(account)) head.addresses[slot] = address[account];
@@ -1374,6 +1556,16 @@ void Promod::battle_command(std::unique_lock<std::recursive_mutex>* guard, const
     else native(action, name, slot, preset);
 }
 
+// Where in the arena this round begins: one of the places its pack lists, by
+// the round's own random name, so that every message and a lobby started
+// again in the middle of the round give the same one.
+json Promod::battle_centre() const {
+    const json& profile = arena().at("battleProfile");
+    if (!profile.contains("starts")) return profile.at("terrainCentre");
+    const json& starts = profile.at("starts");
+    return starts.at(static_cast<std::size_t>(Rng("start " + generation).below(starts.size())));
+}
+
 json Promod::battle_params(const Player& player) const {
     const json& profile = arena().at("battleProfile");
     return json{{"host", player.battle_host.empty() ? host : player.battle_host},
@@ -1383,7 +1575,7 @@ json Promod::battle_params(const Player& player) const {
                 {"scene", profile.at("scene")},
                 {"name", battle_name(player)},
                 {"generation", generation},
-                {"terrainCentre", profile.at("terrainCentre")},
+                {"terrainCentre", battle_centre()},
                 {"seq", player.battle_seq},
                 {"joinToken", join_token(player)}};
 }
@@ -1617,6 +1809,15 @@ Answer Promod::answer(const std::string& token, const json& data, const std::opt
     me.seen = now;
     const json held = get(data, "careers", json());
     me.careers = held.is_string() ? std::optional<std::string>(held.get<std::string>()) : std::nullopt;
+    // Only who sails or watches this round, or did until just now, has a demo of it.
+    if (demos && data.contains("demo") && demo_names.count(account)) {
+        if (assignments.count(account) || watching.count(account)) demo_names[account] = battle_name(me);
+        json ship;
+        if (const auto seat = assignments.find(account); seat != assignments.end() && seat->second >= 0 &&
+                                                         seat->second < static_cast<long long>(entries.size()))
+            ship = {{"slot", seat->second}, {"line", entries[static_cast<std::size_t>(seat->second)].line()}};
+        me.demo_seals = demos->seal(account, demo_names.at(account), data.at("demo"), ship);
+    }
     if (action == "equipment" || action == "fit" || action == "perks") {
         if (!me.kit_pace.take(now, kKitRate, kKitBurst)) throw TooFast("too many equipment requests; wait a moment", client_text("too_many_equipment"));
         const json preset_value = get(data, "preset", json());
@@ -1788,6 +1989,8 @@ Answer Promod::answer(const std::string& token, const json& data, const std::opt
         Player* again = player(token, address);  // the lock may have been released: look the session up again
         if (!again) throw PromodError("join the server first", client_text("join_first"));
         return state_reply(*again, clock());
+    } else if (action == "vote") {
+        cast_vote(account, get(data, "set", json()), get(data, "map", json()));
     } else if (action == "join") {
         throw PromodError("choose a team; ships are drafted before each round", client_text("choose_team_drafted"));
     } else if (action != "state") {
@@ -1898,6 +2101,7 @@ void Promod::late_join(std::unique_lock<std::recursive_mutex>& guard, const std:
     const RosterEntry bot = entries[static_cast<std::size_t>(at)];
     entries[static_cast<std::size_t>(at)] = entry;
     assignments[account] = at;
+    demo_names[account] = name;
     const bool sat_out = resting.erase(account);  // they sail after all
     names[name] = "human:" + account;
     round_woods[name] = wood(account, entry.preset);
@@ -1935,6 +2139,7 @@ void Promod::watched(const std::string& token, const std::optional<std::string>&
     const bool first = !watching.count(me->account) && !assignments.count(me->account);
     const bool listed = assignments.count(me->account) || watching.count(me->account);
     watching.insert(me->account);
+    demo_names[me->account] = battle_name(*me);
     if (!listed) {
         // Their address joins the battle server's allow-list before they are
         // handed the battle endpoint.
@@ -2148,7 +2353,7 @@ Promod::ReplyBase& Promod::reply_base(const std::optional<json>& state, const st
                    {"shipChoices", pool_->pool},
                    {"teamNations", json::array({kTeamNation, kTeamNation})},
                    {"mapId", arena_.at("id")},
-                   {"waterProfile", arena_.at("waterProfile")},
+                   {"waterProfile", get(arena_, "waterProfile", json("preview"))},
                    {"friendlyFire", false},
                    {"sailingModel", sailing_model},
                    {"phase", phase_name},
@@ -2303,8 +2508,10 @@ Answer Promod::state_reply(Player& me, double now) {
     mine["inBattle"] = me.in_battle;
     mine["battle"] = me.in_battle && phase == "active" ? battle_params(me) : json(nullptr);
     mine["lobbyReady"] = lobby_readiness(account);
+    if (json view = vote_view(account); !view.is_null()) mine["vote"] = std::move(view);
     mine["name"] = name;
     mine["flag"] = me.flag;
+    if (!me.demo_seals.is_null()) mine["demoSeals"] = std::exchange(me.demo_seals, nullptr);
     mine["equipmentLocked"] = locked(account);
     mine["concede"] = {{"available", team_captains.count(account) && !conceded},
                        {"yours", my_team ? concede_votes[static_cast<std::size_t>(*my_team)].count(account) != 0 : false},
@@ -2422,6 +2629,7 @@ void Promod::begin() {
     names.clear();
     round_woods.clear();
     assignments.clear();
+    demo_names.clear();
     concede_votes = {};
     conceded = false;
     const auto display = display_names();
@@ -2470,8 +2678,18 @@ void Promod::begin() {
             }
             names[entry.name] = "human:" + *account;
             assignments[*account] = static_cast<long long>(rows.size()) - 1;
+            demo_names[*account] = entry.name;
         }
     entries = rows;
+    if (demos) {
+        const json centre = battle_centre();
+        const json& spec = rules.at("sets").at(mode);
+        demos->begin(generation, {{"map", arena().at("name")}, {"mapId", arena().at("id")}, {"mode", mode},
+                                  {"modeLabel", spec.contains("label") ? spec.at("label") : json(mode)},
+                                  {"teamSize", team_size(mode)}, {"itemScales", item_scales_json()},
+                                  {"scene", arena().at("battleProfile").at("scene")}, {"campaignId", campaign},
+                                  {"centreX", centre.at(0)}, {"centreZ", centre.at(1)}});
+    }
     write_entries();
     phase = "loading";
 }
@@ -2572,8 +2790,10 @@ void Promod::step(double now, std::unique_lock<std::recursive_mutex>* guard) {
         if (result_ && result_->over) {
             settle_result(*result_);
             phase = "results";
+            if (demos) demos->over();
             phase_deadline = now + intermission;
             assignments.clear();
+            vote_due = true;
         }
     }
     if (phase == "active" && !notice.empty() && noticed_generation != generation && now >= active_since + kNoticeSeconds) {
@@ -2587,6 +2807,11 @@ void Promod::step(double now, std::unique_lock<std::recursive_mutex>* guard) {
             log_warning(std::string("Promod: battle chat notice not sent: ") + error.what(), kSource);
         }
     }
+    // Everyone has voted: no need to wait for the rest of its time.
+    if (phase == "results" && vote) {
+        const auto here = present();
+        if (std::all_of(here.begin(), here.end(), [this](const auto& seat_) { return vote->cast.count(seat_.first) != 0; })) phase_deadline = now;
+    }
     if (phase == "results" && now >= phase_deadline.value()) {
         assignments.clear();
         if (replay && draft && draft->phase == "done") {
@@ -2598,10 +2823,10 @@ void Promod::step(double now, std::unique_lock<std::recursive_mutex>* guard) {
             phase = "draft";
         } else {
             replay = replayed = false;
-            advance();
-            phase = "waiting";
+            if (!next_vote(now)) phase = "waiting";
         }
     }
+    if (phase == "waiting" && !find_land()) return;
     if (phase == "waiting") grow();
     if (phase == "waiting" && (ready_to_draft() || ready_timed_out(now))) start_draft(now);
     if (phase == "draft") {
@@ -2639,6 +2864,7 @@ void Promod::launch_round(double now) {
 void Promod::go_active(std::unique_lock<std::recursive_mutex>* guard) {
     phase = "active";
     active_since = clock();
+    if (demos) demos->started();
     phase_deadline.reset();
     failure.clear();
     std::vector<std::string> spectators;  // session tokens
@@ -2666,6 +2892,7 @@ void Promod::go_active(std::unique_lock<std::recursive_mutex>* guard) {
         found = sessions.find(token);
         if (found == sessions.end() || generation != sent_for || phase != "active") continue;
         watching.insert(found->second.account);
+        demo_names[found->second.account] = battle_name(found->second);
         handoff(found->second);
     }
 }
@@ -2721,6 +2948,8 @@ void Promod::round_failed(const std::string& reason, std::unique_lock<std::recur
     failure = replay ? reason + "; the same round will be sailed again" : reason;
     failure_text = replay ? client_text("round_failed_replay", {reason}) : client_text("round_failed", {reason});
     phase = "results";
+    vote.reset();
+    vote_due = false;
     phase_deadline = clock() + intermission;
     if (replay && was_loading && process) {
         // A battle server that never acknowledged the roster is started

@@ -174,7 +174,7 @@ namespace Promod.Client
             if (!Directory.Exists(loader)) { Console.WriteLine("skip: loader sources not found"); return; }
             HashSet<string> used = new HashSet<string>();
             foreach (string file in Directory.GetFiles(loader, "*.cs"))
-                foreach (Match match in Regex.Matches(File.ReadAllText(file), @"(?:\b(?:T\(|Fail\(\w+,\s*)""([a-z]+\.[a-z0-9_]+)""|""((?:settings|local)\.[a-z0-9_]+)"")"))
+                foreach (Match match in Regex.Matches(File.ReadAllText(file), @"(?:\b(?:T\(|Fail\(\w+,\s*)""([a-z]+\.[a-z0-9_]+)""|""((?:settings|local|demos)\.[a-z0-9_]+)"")"))
                     used.Add(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value);
             Check("lang: every key the loader asks for exists", "", string.Join(", ", used.Where(key => !english.ContainsKey(key))));
             Check("lang: every text is used", "", string.Join(", ", english.Keys.Where(key =>

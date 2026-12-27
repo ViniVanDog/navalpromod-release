@@ -5,7 +5,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Promod.Client
 {
-    internal enum BrowserPage { Servers, Local, Captain }
+    internal enum BrowserPage { Servers, Local, Captain, Demos }
 
     internal enum BrowserDialog { None, ConfirmAuto, JoinLink, Release }
 

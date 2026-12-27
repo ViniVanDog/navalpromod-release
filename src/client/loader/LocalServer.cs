@@ -64,7 +64,7 @@ namespace Promod.Client
         // Why it ended, as it said itself.
         internal string Reason { get { lock (gate) return reason; } }
 
-        internal void Start(LocalGame.Choices choices, string player, int port, List<string> arenas)
+        internal void Start(LocalGame.Choices choices, string player, int port, List<LocalGame.Arena> arenas)
         {
             Stop(); EndCheck();
             string folder = Path.Combine(Log.Folder, "local");
@@ -100,7 +100,7 @@ namespace Promod.Client
         }
 
         // The files the server reads.
-        private static void Write(string folder, LocalGame.Choices choices, string player, int port, List<string> arenas, bool check = false)
+        private static void Write(string folder, LocalGame.Choices choices, string player, int port, List<LocalGame.Arena> arenas, bool check = false)
         {
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "server.cfg"), LocalGame.Config(choices, player, port, arenas, Draft(), check), new UTF8Encoding(false));
@@ -119,7 +119,7 @@ namespace Promod.Client
         {
             EndCheck();
             string folder = Path.Combine(Log.Folder, LocalGame.CheckFolder);
-            Write(folder, choices, "check", LocalGame.FirstPort, Arenas().ConvertAll(arena => arena.Id), true);
+            Write(folder, choices, "check", LocalGame.FirstPort, Arenas(), true);
             var asked = new Process { StartInfo = new ProcessStartInfo(Exe, "-c server.cfg --check --parent " + Process.GetCurrentProcess().Id)
             {
                 WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,

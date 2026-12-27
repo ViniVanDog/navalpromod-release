@@ -73,6 +73,7 @@ namespace Promod.Client
                 {
                     case Rules.LeaveAction.MenuOnly: BackToMenu(); break;
                     case Rules.LeaveAction.LeaveServer:
+                        if (DemoPlayer.Active) { driver.LeaveBattle(null); break; }
                         Log.Info("left the battle from the game menu: leaving the server");
                         driver.LeaveServer();
                         break;

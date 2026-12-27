@@ -10,6 +10,7 @@ namespace promod {
 namespace {
 LogLevel threshold = LogLevel::Info;
 std::mutex lock;
+std::string* copied = nullptr;
 
 const char* name(LogLevel level) {
     switch (level) {
@@ -22,6 +23,11 @@ const char* name(LogLevel level) {
 }  // namespace
 
 void set_log_level(LogLevel level) { threshold = level; }
+
+void copy_log_to(std::string* text) {
+    std::lock_guard<std::mutex> guard(lock);
+    copied = text;
+}
 
 void log_line(LogLevel level, const std::string& source, const std::string& message) {
     if (level < threshold) return;
@@ -40,6 +46,7 @@ void log_line(LogLevel level, const std::string& source, const std::string& mess
     std::lock_guard<std::mutex> guard(lock);
     std::fprintf(stderr, "%s,%03d %s %s: %s\n", stamp, millis, name(level), source.c_str(), message.c_str());
     std::fflush(stderr);
+    if (copied) *copied += message + "\n";
 }
 
 }  // namespace promod

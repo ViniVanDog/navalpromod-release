@@ -53,8 +53,7 @@ ruleset = public
 motd =
 ; A short tag shown in the server list, e.g. BR, EU, NA.
 region =
-; Offer arenas whose tier is still 'preview' (every arena of the current
-; release's pack is; off would leave none).
+; Offer arenas whose tier is still 'preview' (none that come with the server).
 allow_preview = on
 ; Only these map ids, comma separated (e.g. santos@coastal); empty = every map.
 maps =
@@ -91,6 +90,18 @@ steam_bridge = steam_bridge/steam-auth-bridge
 ; Your own TLS certificate and key for tls_port (PEM); both or neither.
 ; tls_cert = /etc/letsencrypt/live/example.org/fullchain.pem
 ; tls_key = /etc/letsencrypt/live/example.org/privkey.pem
+
+[demos]
+; on: the server records every round into state/demos/: all it sent to each
+; player and all it received from them. Together with a player's own demo it
+; settles what happened (docs/hosts/Demos as evidence.md). The files hold
+; both teams' chat, loadouts and orders: they are for you, not for sharing
+; whole. Off: nothing is recorded here; players still record their own.
+record = off
+; The oldest go first once there are this many, or this many megabytes
+; (0: no limit). Files moved to state/demos/kept/ stay.
+most = 100
+megabytes = 2048
 
 [master]
 ; Master servers to be listed on, separated by spaces. The default is the

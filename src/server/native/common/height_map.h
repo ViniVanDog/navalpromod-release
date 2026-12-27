@@ -105,6 +105,61 @@ inline bool unfilter_row(unsigned char filter, unsigned char* row, const unsigne
     return true;
 }
 
+// A lobby's land file (server/lobby/land.h): "NALAND1\n", the canvas side and
+// the piece count, then each piece's x, y, width, height and heights (32-bit
+// little-endian numbers, rows from the top). Everything else is deep water.
+inline bool read_land_window(const std::string& path, const std::vector<unsigned char>& data, int left, int top,
+                             int width, int height, AlphaWindow& out, std::string& error) {
+    const auto number = [&](std::size_t at) {
+        return static_cast<std::uint32_t>(data[at]) | (static_cast<std::uint32_t>(data[at + 1]) << 8)
+            | (static_cast<std::uint32_t>(data[at + 2]) << 16) | (static_cast<std::uint32_t>(data[at + 3]) << 24);
+    };
+    if (data.size() < 16 || number(8) < 1 || number(8) > 8192) {
+        error = path + " is not an arena land file";
+        return false;
+    }
+    const int canvas = static_cast<int>(number(8));
+    if (width <= 0 || height <= 0) {
+        left = top = 0;
+        width = height = canvas;
+    }
+    AlphaWindow window;
+    window.map_width = window.map_height = canvas;
+    window.left = std::clamp(left, 0, canvas);
+    window.top = std::clamp(top, 0, canvas);
+    window.width = std::clamp(left + width, 0, canvas) - window.left;
+    window.height = std::clamp(top + height, 0, canvas) - window.top;
+    window.alpha.assign(static_cast<std::size_t>(window.width) * window.height, 0);
+    std::size_t at = 16;
+    for (std::uint32_t left_over = number(12); left_over > 0; --left_over) {
+        if (data.size() - at < 16) {
+            error = path + " is truncated";
+            return false;
+        }
+        const std::uint32_t x = number(at), y = number(at + 4), w = number(at + 8), h = number(at + 12);
+        at += 16;
+        const std::uint32_t side = static_cast<std::uint32_t>(canvas);
+        if (w > side || h > side || x > side - w || y > side - h
+            || data.size() - at < static_cast<std::size_t>(w) * h) {
+            error = path + " has a piece outside its canvas or cut short";
+            return false;
+        }
+        for (std::uint32_t row = 0; row < h; ++row) {
+            const int target = static_cast<int>(y + row) - window.top;
+            if (target < 0 || target >= window.height) continue;
+            const int first = std::max(static_cast<int>(x), window.left);
+            const int last = std::min(static_cast<int>(x + w), window.left + window.width);
+            for (int column = first; column < last; ++column) {
+                window.alpha[static_cast<std::size_t>(target) * window.width + (column - window.left)] =
+                    data[at + static_cast<std::size_t>(row) * w + (column - static_cast<int>(x))];
+            }
+        }
+        at += static_cast<std::size_t>(w) * h;
+    }
+    out = std::move(window);
+    return true;
+}
+
 // Decodes alpha for columns [left, left + width) and PNG rows [top, top +
 // height), clamped to the map; width or height <= 0 means the whole map.
 // Rows below the rectangle are never inflated.
@@ -116,6 +171,9 @@ inline bool read_alpha_window(const std::string& path, int left, int top, int wi
         return false;
     }
     const std::vector<unsigned char> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (data.size() >= 8 && std::memcmp(data.data(), "NALAND1\n", 8) == 0) {
+        return read_land_window(path, data, left, top, width, height, out, error);
+    }
     static const unsigned char signature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     if (data.size() < 8 || std::memcmp(data.data(), signature, 8) != 0) {
         error = path + " is not a PNG";

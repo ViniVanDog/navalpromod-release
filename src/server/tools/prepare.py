@@ -74,6 +74,7 @@ def main(argv=None) -> int:
     shutil.copy2(SERVER / 'data' / 'nostalgia_items.tsv', economy / 'nostalgia_items.tsv')
     run('extract_ships.py', '--game-root', game, '--out', out / 'extracted' / 'ships')
     run('extract_combat_data.py', '--game-root', game, '--out', out / 'extracted' / 'combat')
+    run('extract_muzzles.py', '--game-root', game, '--out', out / 'extracted' / 'combat')
     run('extract_item_catalog.py', '--client', economy / 'item_templates.json',
         '--nostalgia', economy / 'nostalgia_items.tsv', '--out', out / 'extracted' / 'items' / 'modules.txt')
     # The game build the data came from; gamedata.pak records it.

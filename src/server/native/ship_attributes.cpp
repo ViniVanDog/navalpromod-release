@@ -237,6 +237,7 @@ void materialize_external_base_hp(ShipLoadout& loadout, const ShipModifiers& mod
             continue;
         }
         const float ratio = std::clamp(module.current_hp / module.base_hp, 0.0f, 1.0f);
+        module.plain_base_hp = module.base_hp;
         module.base_hp = adjusted;
         module.current_hp = adjusted * ratio;
     }

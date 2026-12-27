@@ -25,6 +25,16 @@ namespace Promod.Client
 
         private static Texture2D height;
         private static float unitsPerPixel;
+        private static ArenaCanvas loaded;   // its Alpha let go
+
+        // The loaded pack's pieces from this game, for a server that lacks them (LandSender).
+        internal static Dictionary<int, byte[]> GameLand { get { return loaded != null ? loaded.GameLand : null; } }
+
+        internal static string PictureName(string arena) { return loaded != null ? loaded.PictureName(arena) : null; }
+
+        // Whether this game's coast in an arena is not the server's: ships
+        // would touch land the player can't see.
+        internal static bool WrongLand(string arena) { return loaded != null && arena != null && loaded.Wrong.Contains(arena); }
         private static PlayerCenteredCoordinates installedOn;
 
         internal static string Failure { get { return Cache.Failure; } }
@@ -34,20 +44,28 @@ namespace Promod.Client
         // maxBytes: the size the server's /promod/info advertised (0: unknown).
         internal static bool Ready(string serverUrl, string sha, long maxBytes) { return Cache.Ready(serverUrl, sha, maxBytes); }
 
+        internal static bool Use(byte[] data, string sha) { return Cache.Use(data, sha); }
+
+        // The loaded pack as the server sent it, for the demo of a battle on it.
+        internal static byte[] Pack { get; private set; }
+
         private static string Load(byte[] data)
         {
             ArenaCanvas canvas;
+            GameLand game = null;
             try
             {
                 long total = 0;
+                ArenaPack.Crop crop = ArenaPack.Once(delegate { game = new GameLand(Application.dataPath); return game.Crop; });
                 using (ZipFile zip = ZipFile.Read(new MemoryStream(data)))
-                    canvas = ArenaPack.Decode(delegate(string name) { return Entry(zip, name, ref total); });
+                    canvas = ArenaPack.Decode(delegate(string name) { return Entry(zip, name, ref total); }, crop);
             }
             catch (Exception exception)
             {
                 Log.Error("arena pack", exception);
                 return exception.Message;
             }
+            finally { if (game != null) game.Dispose(); }
             Texture2D texture = new Texture2D(canvas.Size, canvas.Size, TextureFormat.Alpha8, false);
             texture.LoadRawTextureData(canvas.Alpha);
             texture.Apply(false, false);   // the game's collision reads the alpha on the CPU
@@ -57,6 +75,10 @@ namespace Promod.Client
             height = texture;
             unitsPerPixel = canvas.UnitsPerPixel;
             installedOn = null;
+            canvas.Alpha = null;
+            loaded = canvas;
+            Pack = data;
+            if (canvas.Wrong.Count > 0) Log.Info("arena pack: this game's land differs in " + canvas.Wrong.Count + " arenas");
             Log.Info("arena pack " + canvas.Profile + ": " + canvas.Pieces + " pieces on a "
                 + canvas.Size + " canvas, " + canvas.UnitsPerPixel.ToString(CultureInfo.InvariantCulture) + " units/px");
             return null;

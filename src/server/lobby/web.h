@@ -3,6 +3,7 @@
 //   POST /promod/join              name, flag, key, password, Steam ticket -> session token
 //   POST /promod/call              lobby and battle actions (X-Promod-Session header)
 //   POST /promod/leave             end the session
+//   POST /promod/land              arena land from the player's own game (land.h)
 //   GET  /promod/content/<sha256>  the arena pack the client pastes into its terrain
 // Also the host's admin endpoint on 127.0.0.1 (admin.py) and the master
 // server heartbeat (master_client.py). See docs/devs/HTTP protocol.md.
@@ -10,6 +11,7 @@
 
 #include "auth.h"
 #include "config.h"
+#include "land.h"
 #include "service.h"
 #include "update.h"
 
@@ -26,7 +28,7 @@ namespace promod {
 
 constexpr std::size_t kMaxBody = 64 * 1024;
 constexpr const char* kSessionHeader = "X-Promod-Session";
-constexpr const char* kVersion = "0.1.2";
+constexpr const char* kVersion = "0.1.3";
 
 // One HTTP reply, before it goes on the wire.
 struct Reply {
@@ -86,19 +88,22 @@ public:
     Promod& promod;
     Gate& gate;
     Updates* updates = nullptr;  // set by main when a master is configured
+    Land* land = nullptr;        // set by main
     std::string admin_token;     // set by main: what the admin port requires
     std::shared_ptr<const std::string> pack;  // the arena pack, read once; each download holds it
     std::string pack_sha;
     double started;
 
 private:
+    json take_land(const json& body, const std::string& account);
     Reply guarded(const Request& request, const std::function<Reply()>& handler);
     std::function<double()> now_;
     TokenBucket requests_, joins_;
     TokenBucket contents_;  // the arena pack: 1 a second, burst 3, per address
     SlidingWindow failed_joins_;
     std::map<std::string, double> locked_out_;  // IP -> monotonic time its lockout ends
-    std::mutex locked_lock_;
+    double land_refusal_logs_ = -1e18;  // when the next request with nothing but wrong land is logged
+    std::mutex locked_lock_;            // for both
     KeyedConcurrencyCap busy_;
     double loopback_warned_ = -1e18;  // last "behind a tunnel?" warning
 };

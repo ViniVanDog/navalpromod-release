@@ -33,6 +33,7 @@ const Spec kSchema[] = {
     {"format", "autoGrow", "bool", 0, 0, false, "", "", true},
     {"format", "roundMinutes", "float", 1, 60, false, "1", "60"},
     {"format", "intermission", "float", 3, 300, false, "3", "300"},
+    {"format", "voteSeconds", "float", 0, 120, false, "0", "120", true},
     {"format", "banSeconds", "float", 5, 300, false, "5", "300", true},
     {"format", "pickSeconds", "float", 5, 300, false, "5", "300", true},
     {"format", "claimSeconds", "float", 5, 300, false, "5", "300", true},

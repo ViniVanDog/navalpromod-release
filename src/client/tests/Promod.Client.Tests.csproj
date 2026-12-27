@@ -12,9 +12,14 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../loader/Rules.cs" Link="loader/Rules.cs" />
+    <Compile Include="../loader/AimReport.cs" Link="loader/AimReport.cs" />
+    <Compile Include="../loader/Eyesight.cs" Link="loader/Eyesight.cs" />
     <Compile Include="../loader/Ping.cs" Link="loader/Ping.cs" />
     <Compile Include="../loader/ArenaPack.cs" Link="loader/ArenaPack.cs" />
+    <Compile Include="../loader/GameLand.cs" Link="loader/GameLand.cs" />
+    <Compile Include="../loader/LandSender.cs" Link="loader/LandSender.cs" />
     <Compile Include="../loader/LobbySession.cs" Link="loader/LobbySession.cs" />
+    <Compile Include="../loader/LobbyShape.cs" Link="loader/LobbyShape.cs" />
     <Compile Include="../loader/GameFileChecks.cs" Link="loader/GameFileChecks.cs" />
     <Compile Include="../loader/ServerInfo.cs" Link="loader/ServerInfo.cs" />
     <Compile Include="../loader/Profile.cs" Link="loader/Profile.cs" />
@@ -23,6 +28,15 @@
     <Compile Include="../loader/UpdateChecks.cs" Link="loader/UpdateChecks.cs" />
     <Compile Include="../loader/ReleaseKey.cs" Link="loader/ReleaseKey.cs" />
     <Compile Include="../loader/Limits.cs" Link="loader/Limits.cs" />
+    <Compile Include="../loader/DemoFile.cs" Link="loader/DemoFile.cs" />
+    <Compile Include="../loader/DemoLook.cs" Link="loader/DemoLook.cs" />
+    <Compile Include="../loader/DemoAim.cs" Link="loader/DemoAim.cs" />
+    <Compile Include="../loader/DemoHeader.cs" Link="loader/DemoHeader.cs" />
+    <Compile Include="../loader/DemoShelf.cs" Link="loader/DemoShelf.cs" />
+    <Compile Include="../loader/DemoProof.cs" Link="loader/DemoProof.cs" />
+    <Compile Include="../loader/DemoFeed.cs" Link="loader/DemoFeed.cs" />
+    <Compile Include="../loader/DemoTape.cs" Link="loader/DemoTape.cs" />
+    <Compile Include="../loader/DemoStore.cs" Link="loader/DemoStore.cs" />
     <Compile Include="../loader/ItemRules.cs" Link="loader/ItemRules.cs" />
     <!-- tests/items and tests/certificate are their own programs (the game's classes; need NA_GAME_DIR). -->
     <Compile Remove="items/**;certificate/**;installer-logic/**" />

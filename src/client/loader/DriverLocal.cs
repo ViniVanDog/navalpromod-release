@@ -53,7 +53,7 @@ namespace Promod.Client
             LocalServer.Save(localChoices);
             JToken wanted = LocalRules.At(localChoices.Rules, LocalRules.Server, "port");
             int port = wanted == null ? LocalGame.FreePort(LocalGame.PortFree) : LocalGame.TypedPort((int)wanted, LocalGame.PortFree);
-            List<string> arenas = LocalGame.Chosen(LocalArenas(), localChoices.Map, localChoices.Set);
+            List<LocalGame.Arena> arenas = LocalGame.Chosen(LocalArenas(), localChoices.Map, localChoices.Set);
             if (port == 0 || arenas.Count == 0) localError = Lang.T("local.failed", port == 0 ? PortsNeeded(wanted == null ? LocalGame.FirstPort : (int)wanted) : "maps");
             else
             {

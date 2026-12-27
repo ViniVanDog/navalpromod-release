@@ -113,7 +113,7 @@ def block_rotation(draft, classes, families, config) -> str:
     for key in draft['modeCycle']:
         rules = draft['sets'][key]
         sets.append(f'{SET_NAMES.get(key, key.title())} ({br_text(rules)} BR)')
-    return ('Rounds rotate through ' + and_list(sets) + ', each on its own map. Every team fields two ships of '
+    return ('Rounds rotate through ' + and_list(sets) + ', each on its own map, unless the captains vote for another battle after a round. Every team fields two ships of '
             'the set\'s largest rate, two of the middle one and one of the smallest.')
 
 
@@ -126,7 +126,7 @@ def block_timings(draft, classes, families, config) -> str:
         f"| A late joiner's choice of a free ship | {number(phases['claim'])} s |",
         f"| Loadout | {number(phases['loadout'])} s, or less once everyone is ready |",
         f"| Battle clock | {number(float(rule(config, 'format.roundMinutes')))} min, plus extensions (below) |",
-        f"| Scoreboard before the next draft | {number(float(rule(config, 'format.intermission')))} s |",
+        f"| Scoreboard before the next draft | {number(float(rule(config, 'format.intermission')))} s; then the captains vote on the next set and on its map, up to 15 s each |",
     ])
 
 
@@ -225,7 +225,8 @@ def block_start(draft, classes, families, config) -> str:
                  f"{number(value('battle.spawnGapMin', 2))} to {number(value('battle.spawnGapMax', 3))} hull lengths "
                  f"apart and the teams {number(value('battle.spawnDistanceMin', 400))} to "
                  f"{number(value('battle.spawnDistanceMax', 800))} m apart. The other team gets the same layout "
-                 'mirrored across the wind, so neither side starts upwind of the other.')
+                 'mirrored across the wind, so neither side starts upwind of the other. Where in the arena the battle '
+                 'starts is drawn too, from up to eight places the arena pack lists.')
     else:
         start = '- **Starting positions.** Both teams start in line ahead, side by side.'
     if value('battle.daylight', 'sweep') == 'hold':
@@ -310,6 +311,8 @@ REQUIRED_ROWS = [
 OPTIONAL_ROWS = [
     ('`format.autoGrow`', '`true`, `false`',
      '`true`: each round is as big as it takes for everyone connected, from your own team size up to half of `[server] max_players` (at most 25v25), and shrinks back when they leave. See [Bigger and smaller battles](#bigger-and-smaller-battles). Left out: `false`.'),
+    ('`format.voteSeconds`', '0–120',
+     'After a round\'s results, the seated captains vote on the next set, then on one of up to twelve of its maps, by turns a favourite (the most votes on your server when it was offered) and one drawn at random: the seconds each of the two votes may take. A vote ends early once everyone has voted. No votes: the usual rotation. 0: no vote, the rotation always decides. Left out: 15.'),
     ('`format.banSeconds`, `format.pickSeconds`, `format.claimSeconds`', '5–300',
      'Seconds for each ban, each pick, and each captain to take their ship.'),
     ('`format.loadoutSeconds`', '30–900',

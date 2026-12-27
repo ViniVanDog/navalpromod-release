@@ -170,23 +170,32 @@ advice.
 | --- | --- | --- |
 | `ruleset` | `public` | How Promod plays on your server: `public` or `match`, or one of your own. See [Rulesets](#rulesets) below. |
 | `maps` | empty | Only these arenas, separated by commas. Empty: all of them. |
-| `allow_preview` | `on` | Offer arenas still marked as preview. Every arena in the current pack is, so leave it on: with `off` the server only accepts finished arenas and won't start with this pack. |
+| `allow_preview` | `on` | Offer arenas marked as preview in the pack's `maps.json`. None of the arenas that come with the server are. |
 | `bots` | `off` | `fill`: every drafted hull no captain claims sails with a bot captain (`[BOT] <ship>`, the hull's default fitting), and one seated captain starts a round, whatever the ruleset's minimum per team. A captain whose ship is lost can take over a living bot of their team, and a player who joins during a round can take over a living bot's ship (keeping the teams' players within one of each other). Bots earn no career. How they play is set in the ruleset (`battle.botSkill` and the rest). `off`: every ship is a player's. |
 | `visitors_watch` | `off` | Whether players who aren't sailing in the round may watch it live. Off: only captains whose ship sank, and only their own team. A visitor sees every ship and could tell a team where its enemies are, so turn it on only for casters or friendly servers. |
 | `network_only` | `off` | On: joins only from this computer and private networks (a LAN), never from a public address. Hamachi (25.x), Radmin VPN (26.x), Tailscale and ZeroTier's usual addresses count as private. The game's own Offline / LAN server turns it on. |
 | `networks` | empty | With `network_only = on`: more networks that may join, separated by commas, such as `30.0.0.0/8, 203.0.113.7`. For a VPN that gives out other addresses. The number after the slash is 8 to 32. |
 | `ready_up_timeout` | `120` | Under a ready-up ruleset: once both teams are full and at least half the captains are ready, the draft starts after this many seconds even if some never click Ready (0 = wait for everyone; at most 3600). |
 
-Arena names are `<map>@<set>`, for example `santos@coastal`. The current
-arenas are:
+The server comes with 54 arenas, 18 for each battle set. Write their short names
+in `maps`.
 
-- Line and Frigates: `santa-catarina`, `santos`, `guanabara`,
-  `todos-os-santos`, `recife` (`@line`, `@frigates`)
-- Coastal: `santa-catarina`, `santos`, `guanabara`, `todos-os-santos`,
-  `sao-luis` (`@coastal`)
+Each is `<map>@<set>`, for example `kingston@frigates` or `santos@coastal`:
+
+| Set | Ends in | Caribbean | South Atlantic |
+| --- | --- | --- | --- |
+| Line | `@line` | `atwoods`, `carriacou`, `cano-macareo`, `conttoy`, `english-harbour`, `esteros`, `gasparilla`, `la-navasse`, `mugeres`, `pasaje`, `pinar-del-rio`, `san-jose`, `somerset` | `santa-catarina`, `santos`, `guanabara`, `todos-os-santos`, `recife` |
+| Frigates | `@frigates` | `amalienborg`, `apalachicola`, `atchafalaya`, `cartagena-de-indias`, `codrington`, `coral-bay`, `cul-de-sac`, `george-town`, `gustavia`, `kingston`, `remedios`, `san-juan`, `spanish-town` | `santa-catarina`, `santos`, `guanabara`, `todos-os-santos`, `recife` |
+| Coastal | `@coastal` | `arcas`, `brewers`, `carahatas`, `deadmans-cay`, `frozen-cay`, `la-anguila`, `la-bahia`, `ragged-cay`, `road-rocks`, `san-fernando`, `sandy-point`, `triangulo`, `turtle-cay` | `santa-catarina`, `santos`, `guanabara`, `todos-os-santos`, `sao-luis` |
+
+Arenas made from the game's own Caribbean come without their land, because it
+belongs to the game. The first players who join send it from their copy of the
+game, by themselves, and the server keeps it in `state/land/`. Until then the
+rounds use the South Atlantic ones. A server with only Caribbean arenas in
+`maps` waits for its first player, and the lobby says so.
 
 The full list is in `arenas/maps.json`. Rounds only rotate through the
-battle sets your arenas have: `maps = santos@coastal,sao-luis@coastal`
+battle sets your arenas have: `maps = santos@coastal,sandy-point@coastal`
 makes a Coastal-only server. A name that isn't in the pack stops the server
 at start with an error naming it.
 
@@ -325,6 +334,7 @@ Optional values; left out, the Promod rules' own value
 | Value in `ruleset.json` | Allowed | Match | Public | What it does |
 | --- | --- | --- | --- | --- |
 | `format.autoGrow` | `true`, `false` | not set | not set | `true`: each round is as big as it takes for everyone connected, from your own team size up to half of `[server] max_players` (at most 25v25), and shrinks back when they leave. See [Bigger and smaller battles](#bigger-and-smaller-battles). Left out: `false`. |
+| `format.voteSeconds` | 0–120 | not set | not set | After a round's results, the seated captains vote on the next set, then on one of up to twelve of its maps, by turns a favourite (the most votes on your server when it was offered) and one drawn at random: the seconds each of the two votes may take. A vote ends early once everyone has voted. No votes: the usual rotation. 0: no vote, the rotation always decides. Left out: 15. |
 | `format.banSeconds`, `format.pickSeconds`, `format.claimSeconds` | 5–300 | not set | not set | Seconds for each ban, each pick, and each captain to take their ship. |
 | `format.loadoutSeconds` | 30–900 | not set | not set | Seconds to fit ships before the battle. |
 | `format.hiddenBans` | `true`, `false` | not set | not set | `true`: each team's ban stays hidden until both teams have chosen; a ship both teams banned counts once. Left out: bans are shown as soon as they are chosen. |
@@ -519,6 +529,18 @@ shipped ones can be official. The server list names the values you changed
 only when you edit a shipped ruleset in place; for a ruleset with a name of
 its own it says "modified" and nothing more, so say in its `label` or your
 `motd` what is different.
+
+### Demos
+
+Your server signs the demos that players' games record, by itself. It can also
+record every round for settling disputes; that is off by default.
+See [Demos as evidence](Demos%20as%20evidence.md).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `record` | `off` | `on`: every round is recorded in `state/demos/`. |
+| `most` | 100 | The most battles kept; the oldest go first (0: no limit). |
+| `megabytes` | 2048 | The most space they may take (0: no limit). |
 
 ### Server list
 
@@ -817,6 +839,8 @@ Everything your server remembers is in `state/`:
 
 - `promod.sqlite3`: careers, results and where the map rotation is;
 - `bans.json`: your bans;
+- `demo.key`: the key that signs demos
+  ([Demos as evidence](Demos%20as%20evidence.md)); keep it secret;
 - `gamedata/`: unpacked game data (no need to back it up; the server
   unpacks it again).
 

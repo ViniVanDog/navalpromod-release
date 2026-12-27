@@ -14,7 +14,7 @@ real battle server, one captain over HTTP.
     python3 tools/e2e_bots.py
 
 Run from server/, with gamedata/, arenas/, lobby/bin/promod-server,
-native/bin/promod-battle and tools/battle_probe built.
+native/bin/promod-battle and native/bin/battle-probe built.
 """
 import argparse
 import sys

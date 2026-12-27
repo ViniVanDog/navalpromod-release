@@ -12,7 +12,7 @@ public static class PromodPatcher
     // Assembly-CSharp.dll of the last Steam build of Naval Action.
     public const string KnownAssemblySha256 = "3074d0e8030b1ac4044c4d4eb67940fdc5205739a8ca8cd922736b32b8d1bc5c";
     public const string LoaderFile = "Promod.Client.dll";
-    public const string Summary = "loader attach, login menu, leave battle, kick, battle HUD input guard, any nation's flag";
+    public const string Summary = "loader attach, login menu, leave battle, kick, battle HUD input guard, any nation's flag, aim reports";
 
     private static string Managed(string game)
     {

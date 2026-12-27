@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+#include <unistd.h>
+
 namespace {
 
 // The former implementation, word for word but for the names of things:
@@ -321,7 +323,7 @@ struct TinyShipFiles {
     void hull(const std::string& dir, float length) const {
         std::ofstream(std::filesystem::path(dir) / "TinyShip.ship")
             << "visual TinyShip\nhull " << length << " 8 6 4 8 " << length << "\n"
-            << "deck 0 2 DECK_1_LEFT 1\naim 0 -4 2 0\ncannon 0 0 -4 2 1\n";
+            << "deck 0 2 DECK_1_LEFT 1\naim 0 -4 2 0\ncannon 0 0 -4 2 1 0 -0.707107 0 0.707107\n";
     }
 };
 
@@ -399,6 +401,36 @@ TEST_CASE("a preset's loadout and hull are parsed once per directories and prese
     CHECK(late.preset_name == "LatePreset");
     CHECK(late.modules[1].current_hp == 2.0f);
     CHECK(late_model.hull_length == 99.0f);  // the hull as it is on disk now
+}
+
+TEST_CASE("a deck's muzzles stand where the game puts them") {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("promod-muzzles-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(folder);
+    const auto write = [&](const char* text) { std::ofstream(folder / "muzzles.txt") << text; };
+    std::string error;
+    CHECK(naval::load_muzzles(folder.string(), error) == nullptr);  // missing
+    for (const char* damaged : {"deck Ocean 0 6.973818\n", "gun f 0.1 x 0.3 Cannon\n", "deck Ocean 0 6.973818 ff\n", "guns\n", ""}) {
+        write(damaged);
+        error.clear();
+        CHECK(naval::load_muzzles(folder.string(), error) == nullptr);
+        CHECK_FALSE(error.empty());
+    }
+    // The Ocean's upper deck and its gun, and one of its decks of combined cannons.
+    write("deck Ocean 0 6.973818 ff\ndeck Ocean 2 4.141270 -\ngun f 0.101490 0.431639 -0.344094 Cannon 9 pd Medium\n"
+          "gun s 0 0.9 0 Cannon 9 pd Medium\n");
+    const auto muzzles = naval::load_muzzles(folder.string(), error);
+    REQUIRE(muzzles != nullptr);
+    naval::DeckLayoutDeck deck{};
+    deck.cannons = {{-4.9f, 6.866465f, -15.6f, 0, 0.0f, -0.707107f, 0.0f, 0.707107f}, {-5.3f, 6.973818f, 20.1f, 1, 0.0f, -0.680504f, 0.0f, 0.732744f}};
+    CHECK(muzzles->altitude("Ocean", 0, deck, "Cannon 9 pd Medium") == doctest::Approx(7.4055).epsilon(0.00002));  // the running game's own figure
+    CHECK(muzzles->altitude("Ocean", 0, deck, "Cannon nobody knows") == doctest::Approx(6.973818));
+    CHECK(muzzles->altitude("Ocean", 2, deck, "Cannon 9 pd Medium") == doctest::Approx(4.14127));
+    CHECK(muzzles->altitude("Unknown", 0, deck, "Cannon 9 pd Medium") == doctest::Approx(6.973818));
+    // A gun that leans back: its muzzle stands higher.
+    deck.cannons = {{0.0f, 7.0f, 0.0f, 0, -0.087156f, 0.0f, 0.0f, 0.996195f}};
+    CHECK(muzzles->altitude("Ocean", 0, deck, "Cannon 9 pd Medium") == doctest::Approx(7.0 + 0.984808 * 0.431639 - 0.173648 * 0.344094).epsilon(0.0001));
+    CHECK(naval::load_muzzles(folder.string(), error) == muzzles);  // read once
+    std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("a hull's internal colliders are read once, and a missing file is looked for again") {

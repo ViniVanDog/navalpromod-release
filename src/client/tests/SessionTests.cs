@@ -313,6 +313,21 @@ namespace Promod.Client
             Check("a refused poll shows the server's error", "not your turn", session.Error);
             Check("a failed poll names no action", null, session.FailedAction);
 
+            // What the server says is wrong is shown for as long as it says so.
+            Action<string> poll = answer => { clock += 10; session.Tick(); server.Answer(server.Calls.Count - 1, 200, answer); };
+            poll("{\"phase\":\"waiting\",\"error\":\"\"}");
+            Check("a state without an error leaves the last refusal", "not your turn", session.Error);
+            poll("{\"phase\":\"waiting\",\"error\":\"waiting for land\"}");
+            Check("the server's notice is shown", "waiting for land", session.Error);
+            poll("{\"phase\":\"waiting\",\"error\":\"waiting for land\"}");
+            Check("and stays while it says so", "waiting for land", session.Error);
+            string drawn = null;
+            session.StateReplied = reply => { states.Add(reply); drawn = session.Error; };
+            poll("{\"phase\":\"waiting\",\"error\":\"\"}");
+            Check("and goes when it is over", "", session.Error);
+            Check("before the panel is drawn", "", drawn);
+            session.StateReplied = states.Add;
+
             // A fit and Ready pressed right after it: both go, the fit first; a
             // second fit of the same ship replaces the first while it waits.
             clock += 10;

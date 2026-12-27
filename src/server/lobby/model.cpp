@@ -143,6 +143,14 @@ json load_maps(const fs::path& path, bool allow_preview, const json* sets) {
             (profile["scene"].is_string() && profile["scene"].get<std::string>().empty()) ||
             !profile.contains("terrainCentre") || profile["terrainCentre"].empty())
             throw PromodError(id + ": authored terrain profile required");
+        if (profile.contains("starts")) {
+            const json& starts = profile["starts"];
+            bool good = starts.is_array() && !starts.empty();
+            if (good)
+                for (const json& start : starts)
+                    good = good && start.is_array() && start.size() == 2 && start[0].is_number() && start[1].is_number();
+            if (!good) throw PromodError(id + ": its starting places are damaged");
+        }
         if (sets) m["modes"] = map_modes(m, *sets);
     }
     return maps;
@@ -213,6 +221,9 @@ Ledger::Ledger(const fs::path& path) {
         battle TEXT NOT NULL, id TEXT NOT NULL, xp INTEGER NOT NULL,
         before_xp INTEGER NOT NULL, after_xp INTEGER NOT NULL,
         PRIMARY KEY(battle,id));
+      CREATE TABLE IF NOT EXISTS arena_history (
+        mode TEXT NOT NULL, map TEXT NOT NULL,
+        votes INTEGER NOT NULL, ballots INTEGER NOT NULL, PRIMARY KEY(mode,map));
       CREATE INDEX IF NOT EXISTS career_awards_id ON career_awards(id);
     )");
     // identities.seen (Unix seconds, at most a day stale): rows of names that
@@ -429,6 +440,25 @@ void Ledger::save_rotation(const json& state) {
     Statement save(db_, "INSERT OR REPLACE INTO rotation_state VALUES (1,?)");
     save.bind(1, state.dump());
     save.row();
+}
+
+std::map<std::pair<std::string, std::string>, Ledger::ArenaPast> Ledger::arena_history() {
+    std::lock_guard<std::recursive_mutex> guard(lock_);
+    std::map<std::pair<std::string, std::string>, ArenaPast> out;
+    Statement rows(db_, "SELECT mode, map, votes, ballots FROM arena_history");
+    while (rows.row()) out[{rows.text(0), rows.text(1)}] = {rows.number(2), rows.number(3)};
+    return out;
+}
+
+void Ledger::add_history(const std::string& set, const std::string& arena, const ArenaPast& more) {
+    std::lock_guard<std::recursive_mutex> guard(lock_);
+    Statement add(db_, "INSERT INTO arena_history VALUES (?,?,?,?) ON CONFLICT(mode,map) DO UPDATE SET "
+                       "votes=votes+excluded.votes, ballots=ballots+excluded.ballots");
+    add.bind(1, set);
+    add.bind(2, arena);
+    add.bind(3, more.votes);
+    add.bind(4, more.ballots);
+    add.row();
 }
 
 }  // namespace promod

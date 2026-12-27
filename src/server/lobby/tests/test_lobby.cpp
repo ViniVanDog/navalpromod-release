@@ -3,6 +3,7 @@
 // lobby's caches (fixtures/lobby_round.json holds a SHA-256 of each).
 //   PROMOD_LOBBY_GOLDEN_WRITE=1   rewrite fixtures/lobby_round.json
 //   PROMOD_LOBBY_GOLDEN_DUMP=dir  write every reply to dir, to compare by hand
+#include "../../native/common/shot_luck.h"
 #include "../web.h"
 #include "lobby_fixture.h"
 
@@ -491,6 +492,63 @@ TEST_CASE("lobby: the battle's state and result files are read again only when t
     CHECK(service->result()->win_team == 1);
     rewrite_keeping_stamp(state, state_file("gen1", 4, service->entries, 40));
     CHECK(service->snapshot()->at("ack") == 4);
+}
+
+TEST_CASE("lobby: a demo's last seal, told once the round is over, is still answered") {
+    MadeUpLobby lobby;
+    lobby.options.bots = true;
+    lobby.options.demos = std::make_shared<Demos>(DemoSettings{}, lobby.dir.path / "state");
+    auto service = lobby.make<Scripted>();
+    double& now = *lobby.now;
+    service->advance();
+    service->phase = "waiting";
+    const std::string ana = service->connect("ana", "Ana", 0, "10.0.0.1", now, ordered_json::object()).first;
+    const std::string eve = service->connect("eve", "Eve", 0, "10.0.0.2", now, ordered_json::object()).first;  // neither sails nor watches
+    service->request(ana, {{"action", "seat"}, {"team", 0}});
+    for (int i = 0; i < 40 && service->phase != "loading"; ++i, now += 7) {
+        service->step(now);
+        for (const std::string& token : {ana, eve}) service->request(token, {{"action", "state"}});
+    }
+    REQUIRE(service->phase == "loading");
+    write_file_atomic(service->directory / "active.roster.state", state_file(service->generation, 0, service->entries));
+    service->step(now);
+    REQUIRE(service->phase == "active");
+    const std::string round = service->generation;
+    const auto roster_luck = [&] {
+        const std::string text = read_file(service->roster);
+        const auto at = text.find("\n#luck ");
+        return at == std::string::npos ? std::string() : text.substr(at + 7, 65);
+    };
+    const std::string luck = roster_luck();
+    CHECK(luck.size() == 65);
+    CHECK(luck.back() == '\n');
+    // No player and no page hears of what draws the shots to come.
+    for (const std::string& token : {ana, eve}) CHECK(service->request(token, {{"action", "state"}}).dump().find(luck.substr(0, 64)) == std::string::npos);
+    const auto told = [&](const std::string& token, long long n) {
+        const std::string start(64, 'a'), block(64, 'b');
+        std::string seal = start;
+        for (long long i = 0; i < n; ++i) seal = sha256_hex(seal + block);
+        const json reply = service->request(token, {{"demo", {{"generation", round}, {"id", start.substr(0, 16)}, {"from", 0}, {"n", n}, {"seal", seal},
+                                                              {"blocks", std::vector<std::string>(static_cast<std::size_t>(n), block)}, {"start", start}}}});
+        return reply.contains("demoSeals") ? json::parse(reply.at("demoSeals").at("text").get<std::string>()) : json();
+    };
+    const json while_it_lasts = told(ana, 1);
+    CHECK(while_it_lasts.at("battle") == round);
+    CHECK_FALSE(while_it_lasts.at("luck").contains("secret"));
+    service->write_entries();  // as when somebody joins late
+    CHECK(roster_luck() == luck);
+    CHECK(told(eve, 1).is_null());
+    write_file_atomic(result_path(service->roster), result_file(service->generation, service->entries));
+    service->step(now);
+    REQUIRE(service->phase == "results");
+    const json last = told(ana, 2);
+    REQUIRE(!last.is_null());
+    CHECK(last.at("luck").at("commit") == while_it_lasts.at("luck").at("commit"));
+    CHECK(naval::luck::round_key(round, last.at("luck").at("secret")) + "\n" == luck);
+    CHECK(last.at("seals")[0].at("name") == "Ana");  // as they were called in the battle
+    CHECK(last.at("seals")[0].at("n") == 2);
+    CHECK(last.at("seals").size() == 1);
+    CHECK(told(eve, 1).is_null());
 }
 
 TEST_CASE("lobby: leaving the last round's battle does not leave the next one") {

@@ -40,6 +40,20 @@ TEST_CASE("battle: aim accuracy reaches the scoreboard as a player stat") {
     CHECK_FALSE(summary.at("rows").at(1).contains("aimShots"));  // none measured: no stat
 }
 
+TEST_CASE("battle: the shots' luck goes into the roster whole, or not at all") {
+    RosterEntry entry;
+    entry.preset = "Surprise";
+    entry.name = "Ana";
+    RosterHead head;
+    CHECK(roster_text({entry}, head).find("#luck") == std::string::npos);
+    head.luck = std::string(64, 'a');
+    CHECK(roster_text({entry}, head).find("#luck " + head.luck + "\n") != std::string::npos);
+    for (const std::string& wrong : {std::string(63, 'a'), std::string(65, 'a'), std::string(63, 'a') + "\n", std::string(63, 'a') + " "}) {
+        head.luck = wrong;
+        CHECK_THROWS_AS(roster_text({entry}, head), PromodError);
+    }
+}
+
 TEST_CASE("battle: a malformed result is refused or does not match the roster") {
     const std::string ana = "ship\tAna\t0\t0\tPandora\talive\t300\t10\t1\t200\t220\t1\t1\t1\t1\t1\t1\t1\t1.5\t1,0,2\n";
     const std::string bo = "ship\tBo\t0\t1\tPandora\tsunk\t10\t300\t0\t0\t220\t0\t0\t0\t0\t0\t0\t0\t0\t0,0,0\n";

@@ -251,17 +251,17 @@ TEST_CASE("auth: players per address unless all are Steam verified") {
     CHECK_FALSE(mostly_loopback(tunnel));  // 3 of 6
 }
 
-TEST_CASE("auth: protocol 4 and the game build") {
+TEST_CASE("auth: protocol 5 and the game build") {
     TempDir temp;
     Gate gate("", false, nullptr, std::make_shared<Bans>(temp.path / "bans.json"));
     const std::string ours(64, 'a'), theirs(64, 'b');
-    json body = {{"protocol", 4}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
+    json body = {{"protocol", 5}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
     const auto code = [&](const json& sent) {
         return outcome([&] { return identity_json(gate.identify(sent, "203.0.113.5")); }).value("code", std::string("ok"));
     };
     CHECK(code(body) == "ok");  // no build on either side
-    // Older clients are refused: 0.1.1 speaks 3.
-    for (const json& protocol : {json(1), json(2), json(3), json(5), json("4"), json(true), json(nullptr)}) {
+    // Older clients are refused: 0.1.2 speaks 4.
+    for (const json& protocol : {json(1), json(2), json(3), json(4), json(6), json("4"), json(true), json(nullptr)}) {
         json old = body;
         old["protocol"] = protocol;
         CHECK(code(old) == "protocol");
@@ -274,7 +274,7 @@ TEST_CASE("auth: protocol 4 and the game build") {
     CHECK(code(body) == "ok");
     body.erase("battleSizes");
     gate.standard_battles = true;
-    body["protocol"] = 4.0;
+    body["protocol"] = 5.0;
     CHECK(code(body) == "ok");
     gate.game_build = ours;
     CHECK(code(body) == "ok");  // the client's build unknown
@@ -299,7 +299,7 @@ TEST_CASE("auth: protocol 4 and the game build") {
 TEST_CASE("auth: a network-only game takes joins from this computer and private networks, none from the internet") {
     TempDir temp;
     Gate gate("", false, nullptr, std::make_shared<Bans>(temp.path / "bans.json"));
-    const json body = {{"protocol", 4}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
+    const json body = {{"protocol", 5}, {"name", "Ana"}, {"key", "abcdefghijklmnop"}};
     const auto code = [&](const std::string& ip) {
         return outcome([&] { return identity_json(gate.identify(body, ip)); }).value("code", std::string("ok"));
     };

@@ -15,11 +15,11 @@ sys.path.insert(0, str(SERVER))
 from promod_server.game.battle_roster import RosterEntry, write_roster
 
 
-def base_flags():
+def base_flags(arenas=SERVER / 'arenas'):
     """The flags the lobby gives the battle server, for the public ruleset."""
     rules = json.loads((SERVER / 'rulesets/public/ruleset.json').read_text(encoding='utf-8'))
     sailing, battle = rules.get('sailing', {}), rules.get('battle', {})
-    arenas, game = SERVER / 'arenas', Path(os.environ.get('PROMOD_GAMEDATA', SERVER / 'gamedata')).resolve()
+    game = Path(os.environ.get('PROMOD_GAMEDATA', SERVER / 'gamedata')).resolve()
     manifest = json.loads((arenas / 'server/manifest.json').read_text(encoding='utf-8'))
     maps = [m for m in json.loads((arenas / 'maps.json').read_text(encoding='utf-8'))['maps'] if m.get('enabled')]
     scales = {m['battleProfile']['worldScale'] for m in maps}
@@ -28,8 +28,11 @@ def base_flags():
     units = float(manifest['legacyContract']['worldUnitsPerPixel']) * scales.pop()
     flags = ['--bind', '0.0.0.0', '--database', str(game / 'Database'), '--ship-data', str(game / 'extracted/ships'),
              '--combat-data', str(game / 'extracted/combat'), '--item-catalog', str(game / 'extracted/items/modules.txt'),
-             '--heightmap', str(arenas / 'server/height_terrain_navigation.png'), '--units-per-pixel', repr(units),
-             '--sailing-model', sailing.get('model', 'nostalgia')]
+             '--units-per-pixel', repr(units), '--sailing-model', sailing.get('model', 'nostalgia')]
+    # A pack whose land comes from the players' games has no height map. These
+    # tests sail open sea (their roster names no place), so they need none.
+    if 'land' not in manifest:
+        flags += ['--heightmap', str(arenas / 'server/height_terrain_navigation.png')]
     if sailing.get('model', 'nostalgia') == 'nostalgia':
         flags += ['--nostalgia-table', str(SERVER / 'data/nostalgia_sailing.tsv'),
                   '--nostalgia-heel-scale', repr(float(sailing.get('heelScale', 1.0))),

@@ -27,7 +27,7 @@ report.
 ## Battle sets
 
 <!-- rules:rotation -->
-Rounds rotate through Line (up to 1,075 BR), Frigates (570 to 595 BR) and Coastal (240 to 265 BR), each on its own map. Every team fields two ships of the set's largest rate, two of the middle one and one of the smallest.
+Rounds rotate through Line (up to 1,075 BR), Frigates (570 to 595 BR) and Coastal (240 to 265 BR), each on its own map, unless the captains vote for another battle after a round. Every team fields two ships of the set's largest rate, two of the middle one and one of the smallest.
 <!-- /rules:rotation -->
 
 <!-- rules:sets -->
@@ -54,7 +54,7 @@ Each round goes through bans, picks, loadout, battle and the scoreboard, then th
 | A late joiner's choice of a free ship | 15 s |
 | Loadout | 180 s, or less once everyone is ready |
 | Battle clock | 15 min, plus extensions (below) |
-| Scoreboard before the next draft | 12 s |
+| Scoreboard before the next draft | 12 s; then the captains vote on the next set and on its map, up to 15 s each |
 <!-- /rules:timings -->
 
 1. **Bans.** In each ban round, one player of each team, drawn at random,
@@ -160,7 +160,7 @@ no upgrade or book slot.
   flashes and smokes as it fires.
 - **The clock.** Each ship sunk adds half the time since the previous sinking (the first one counts from the start); ships sunk together share one extension. Struck ships add nothing. For example, if the first ship sinks six minutes in, the clock gains three minutes.
 <!-- rules:start -->
-- **Starting positions.** Each round starts from a new formation the server draws: line ahead, line abreast, echelon, a block or a loose group, with ships 2 to 3 hull lengths apart and the teams 400 to 800 m apart. The other team gets the same layout mirrored across the wind, so neither side starts upwind of the other.
+- **Starting positions.** Each round starts from a new formation the server draws: line ahead, line abreast, echelon, a block or a loose group, with ships 2 to 3 hull lengths apart and the teams 400 to 800 m apart. The other team gets the same layout mirrored across the wind, so neither side starts upwind of the other. Where in the arena the battle starts is drawn too, from up to eight places the arena pack lists.
 - **Daylight.** Every round is fought in daylight. The sun moves between 9:00 and 16:00 and turns back before it sets, from a starting hour the server picks.
 <!-- /rules:start -->
 - **Winning.** Sinking every enemy ship wins at once. When the clock runs out, the team that lost fewer ships wins; with equal losses, the team that dealt more damage to enemy ships (hull, sails and masts; crew doesn't count), as the scoreboard shows it in whole points. A round with no ship lost, or with equal losses and equal damage on the scoreboard, is a draw.
@@ -241,8 +241,9 @@ What the battle server rebuilds of the game, and what it doesn't, is in
 ## Arenas
 
 Which maps a server rotates through is the host's choice (`maps` in
-`server.cfg`). The map catalogue includes Santa Catarina, Santos, Guanabara
-Bay, Baía de Todos os Santos, Recife and São Luís.
+`server.cfg`). There are 54 arenas, 18 for each battle set: 39 in the
+Caribbean, and Santa Catarina, Santos, Guanabara Bay, Baía de Todos os Santos,
+Recife and São Luís in the South Atlantic.
 Teams don't sail for a nation, whatever the map's history: both fly the
 neutral flag, and each captain flies the flag picked under **Captain** in
 the server browser: every flag the game has for ships, and 17 of Portugal and

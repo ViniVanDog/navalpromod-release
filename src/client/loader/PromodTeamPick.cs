@@ -29,7 +29,9 @@ namespace Promod.Client
         }
 
         private readonly GameObject root;
-        private readonly Text hint;
+        private readonly Text hint, arenaName;
+        private readonly GameObject arenaCard;
+        private readonly Image arenaPicture;
         private readonly Side[] sides = new Side[2];
         private readonly Action<int> take;
         private readonly List<Button> takes = new List<Button>();
@@ -43,6 +45,16 @@ namespace Promod.Client
             RectTransform row = Row(page, "Sides", 0); Flexible(row, 1, true); row.GetComponent<HorizontalLayoutGroup>().spacing = 22;
             for (int i = 0; i < 2; i++)
             {
+                if (i == 1)
+                {
+                    // Between the sides: the arena they fight over.
+                    RectTransform middle = Node(row, "Arena"); UiKit.Width(middle, 340); VBox(middle, 6, 0); arenaCard = middle.gameObject;
+                    Flexible(Node(middle, "Above"), 1, true);
+                    RectTransform view = Node(middle, "Arena picture"); UiKit.Height(view, 340); arenaPicture = view.gameObject.AddComponent<Image>(); arenaPicture.raycastTarget = false; arenaPicture.preserveAspect = true;
+                    arenaName = Label(middle, "", 20, Color.white, 30); arenaName.alignment = TextAnchor.MiddleCenter;
+                    Flexible(Node(middle, "Below"), 1, true);
+                    arenaCard.SetActive(false);
+                }
                 int team = i; Side side = sides[i] = new Side();
                 RectTransform card = Node(row, "Side " + i); Flexible(card, 1); card.gameObject.AddComponent<Image>().color = new Color(.035f, .055f, .08f, .9f); VBox(card, 0, 0);
                 RectTransform edge = Node(card, "Colour"); UiKit.Height(edge, 5); edge.gameObject.AddComponent<Image>().color = colours[i];
@@ -78,6 +90,10 @@ namespace Promod.Client
         internal void Show(JObject state, string note, Func<string, string> shipName)
         {
             List<int> free = Rules.BotsForNewcomer(state);
+            Sprite arena = ArenaPictures.Of(state.Value<string>("mapId"));
+            if (arenaPicture.sprite != arena) arenaPicture.sprite = arena;
+            if (arenaCard.activeSelf != (arena != null)) arenaCard.SetActive(arena != null);
+            arenaName.text = state.Value<string>("map");
             hint.text = free.Count > 0 ? Lang.T("lobby.round_take_a_bot") : note;
             int seats = Rules.TeamSize(state);
             bool fighting = state.Value<string>("phase") == "active" || state.Value<string>("phase") == "loading";

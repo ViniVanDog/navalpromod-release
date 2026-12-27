@@ -6,7 +6,8 @@ tests/state/<version>/:
 - ledger.sql: promod.sqlite3 as SQL text (careers, settled rounds, rotation);
 - bans.json, as the server wrote it, plus one ban that has run out;
 - expect.json: what players should see on that state: Ana's and Bea's
-  careers, the first map after a restart, who is banned.
+  careers, the first map after a restart, who is banned; and the protocol
+  this version speaks (tools/version_check.py).
 
 The check (default) starts the lobby on a copy of every frozen state:
 - Ana and Bea join with their keys and find their careers as saved;
@@ -101,7 +102,7 @@ def make(version, port):
                 raise Failure(f'ban Cora: {banned}')
             if not admin(host, cfg, 'ban', BANNED_IP, 'scanner', '--hours', '100000').get('ok'):
                 raise Failure('ban an address')
-            expect = dict(version=version, maps=MAPS, careers={}, banned=banned['banned'])
+            expect = dict(version=version, protocol=PROTOCOL, maps=MAPS, careers={}, banned=banned['banned'])
             for captain in captains:
                 expect['careers'][captain.name] = career(host.lobby, captain.name, captain.ip)[0]
         finally:

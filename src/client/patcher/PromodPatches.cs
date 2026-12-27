@@ -25,6 +25,8 @@ internal static class PromodPatches
         RouteKickMe(module, BoolHook(client, module, "Kicked", 1));
         AnyNationFlag(module, Hook("FindFlagData", 2));
         NoBroadsideCloud(module);
+        ReportAim(module, loader);
+        Demos(module, loader);
 
         var panel = loader.GetType("Promod.Client.PromodPanel") ?? throw new InvalidOperationException("Promod.Client.PromodPanel not found in the loader");
         GuardHudInput(module, module.ImportReference(
@@ -156,6 +158,102 @@ internal static class PromodPatches
             throw new InvalidOperationException($"{method.FullName}: expected a void method");
         method.Body = new MethodBody(method);
         method.Body.GetILProcessor().Append(Instruction.Create(OpCodes.Ret));
+    }
+
+    // Where the guns point goes out with every helm message (GunAim):
+    // ClientShipController.SendInputContent() reports it once the content is
+    // filled in, and packs the report behind it; ClientShipsManager.
+    // SendEventImpl() reports it once more just before a shot; ClientShipInput.UpdateInput() ends with
+    // a check for frames in which the game sent none.
+    private static void ReportAim(ModuleDefinition module, ModuleDefinition loader)
+    {
+        var aim = loader.GetType("Promod.Client.GunAim") ?? throw new InvalidOperationException("Promod.Client.GunAim not found in the loader");
+        MethodReference Hook(string name, int parameters) => module.ImportReference(RequireMethod(aim, name, parameters));
+
+        var controller = RequireType(module, "NavalAction.Client.Battle.Ship.ClientShipController");
+        var send = RequireMethod(controller, "SendInputContent", 4);
+        var content = controller.Fields.Single(f => f.Name == "inputContent");
+        send.Body.SimplifyMacros();
+        var filled = send.Body.Instructions.Where(i => i.OpCode == OpCodes.Stfld && i.Operand is FieldReference f
+            && f.Name == "horizontal" && f.DeclaringType.Name == "InputContent").ToList();
+        var packed = send.Body.Instructions.Where(i => i.Operand is MethodReference m && m.Name == "PackContent").ToList();
+        if (filled.Count != 1 || packed.Count != 1 || filled[0].Offset > packed[0].Offset)
+            throw new InvalidOperationException("ClientShipController.SendInputContent: not filled in once and then packed once");
+        var il = send.Body.GetILProcessor();
+        var at = filled[0];
+        foreach (var instruction in new[] { il.Create(OpCodes.Ldarg, send.Body.ThisParameter), il.Create(OpCodes.Ldarg, send.Body.ThisParameter),
+                     il.Create(OpCodes.Ldfld, content), il.Create(OpCodes.Call, Hook("Report", 2)) })
+        {
+            il.InsertAfter(at, instruction);
+            at = instruction;
+        }
+        packed[0].OpCode = OpCodes.Call;
+        packed[0].Operand = Hook("Pack", 2);
+        send.Body.OptimizeMacros();
+
+        // A shot's own report goes out before it.
+        var events = RequireMethod(RequireType(module, "NavalAction.Client.Battle.Manager.ClientShipsManager"), "SendEventImpl", 1);
+        if (events.Parameters[0].ParameterType.Name != "EventContent")
+            throw new InvalidOperationException("ClientShipsManager.SendEventImpl: the parameter is not an event");
+        var head = events.Body.Instructions[0];
+        events.Body.GetILProcessor().InsertBefore(head, Instruction.Create(OpCodes.Ldarg_1));
+        events.Body.GetILProcessor().InsertBefore(head, Instruction.Create(OpCodes.Call, Hook("Event", 1)));
+
+        var keys = RequireMethod(RequireType(module, "ClientShipInput"), "MakeForceFire", 1).Body;
+        keys.SimplifyMacros();
+        foreach (var ret in keys.Instructions.Where(i => i.OpCode == OpCodes.Ret).ToArray())
+        {   // in place of the ret, for the branches that end there
+            ret.OpCode = OpCodes.Call;
+            ret.Operand = Hook("BroadsideDone", 0);
+            keys.GetILProcessor().InsertAfter(ret, Instruction.Create(OpCodes.Ret));
+        }
+        var begin = keys.Instructions[0];
+        keys.GetILProcessor().InsertBefore(begin, Instruction.Create(OpCodes.Ldarg_1));
+        keys.GetILProcessor().InsertBefore(begin, Instruction.Create(OpCodes.Call, Hook("Broadside", 1)));
+        keys.OptimizeMacros();
+
+        var input = RequireType(module, "ClientShipInput");
+        var update = RequireMethod(input, "UpdateInput", 0);
+        var ship = input.Fields.Single(f => f.Name == "clientShip");
+        update.Body.SimplifyMacros();
+        var end = update.Body.Instructions[^1];
+        if (end.OpCode != OpCodes.Ret || update.Body.Instructions.Count(i => i.OpCode == OpCodes.Ret) != 1)
+            throw new InvalidOperationException("ClientShipInput.UpdateInput: expected one way out, at its end");
+        il = update.Body.GetILProcessor();
+        // The old ret becomes the hook's first instruction, so whatever
+        // jumped to it still runs the hook.
+        end.OpCode = OpCodes.Ldarg;
+        end.Operand = update.Body.ThisParameter;
+        il.Append(il.Create(OpCodes.Ldfld, ship));
+        il.Append(il.Create(OpCodes.Call, Hook("AfterInput", 1)));
+        il.Append(il.Create(OpCodes.Ret));
+        update.Body.OptimizeMacros();
+    }
+
+    // Demos (DemoHooks): every battle message received and sent is shown to
+    // the loader, and no connection is opened while a demo plays.
+    private static void Demos(ModuleDefinition module, ModuleDefinition loader)
+    {
+        var demos = loader.GetType("Promod.Client.DemoHooks") ?? throw new InvalidOperationException("Promod.Client.DemoHooks not found in the loader");
+        MethodReference Hook(string name, int parameters) => module.ImportReference(RequireMethod(demos, name, parameters));
+        void Show(MethodDefinition method, string hook)
+        {
+            if (method.Parameters[0].ParameterType.Name != "IBattleMessage")
+                throw new InvalidOperationException($"{method.FullName}: the first parameter is not a message");
+            method.Body.SimplifyMacros();
+            var il = method.Body.GetILProcessor();
+            var first = method.Body.Instructions[0];
+            il.InsertBefore(first, il.Create(OpCodes.Ldarg, method.Parameters[0]));
+            il.InsertBefore(first, il.Create(OpCodes.Call, Hook(hook, 1)));
+            method.Body.OptimizeMacros();
+        }
+        const string Connection = "NavalAction.Client.Battle.Network.RakNetClientConnectionManager";
+        Show(RequireMethod(RequireType(module, "NavalAction.Common.Battle.BattleDispatcher"), "Deliver", 1), "Received");
+        Show(RequireMethod(RequireType(module, Connection), "SendData", 2), "Sent");
+        Prepend(RequireMethod(RequireType(module, Connection), "Connect", 2), il => new[] { il.Create(OpCodes.Call, Hook("Connecting", 0)) });
+        // After ReportAim, which wants the stock method's one way out.
+        var update = RequireMethod(RequireType(module, "ClientShipInput"), "UpdateInput", 0);
+        Prepend(update, il => new[] { il.Create(OpCodes.Ldarg, update.Body.ThisParameter), il.Create(OpCodes.Call, Hook("Watching", 1)) });
     }
 
     // if (hook(...)) return;  before the stock body (void methods only).

@@ -13,11 +13,6 @@
 #include <cstdio>
 #include <memory>
 
-#ifndef _WIN32
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-
 namespace promod {
 
 #ifdef CPPHTTPLIB_OPENSSL_SUPPORT
@@ -38,22 +33,6 @@ std::string pem(int (*write)(BIO*, void*), void* object) {
     char* data = nullptr;
     const long size = BIO_get_mem_data(bio.get(), &data);
     return std::string(data, static_cast<size_t>(size));
-}
-
-// Written whole or not at all; the key readable by the owner only.
-void write_private(const fs::path& path, const std::string& text) {
-#ifdef _WIN32
-    write_file_atomic(path, text);
-#else
-    const fs::path temporary = path.u8string() + ".tmp";
-    fs::remove(temporary);
-    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    if (fd < 0) throw PromodError("cannot write " + temporary.u8string());
-    const bool written = ::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size());
-    ::close(fd);
-    if (!written) throw PromodError("cannot write " + temporary.u8string());
-    fs::rename(temporary, path);
-#endif
 }
 
 void make_self_signed(const fs::path& cert, const fs::path& key) {
@@ -87,7 +66,7 @@ void make_self_signed(const fs::path& cert, const fs::path& key) {
     const std::string cert_pem = pem([](BIO* bio, void* p) { return PEM_write_bio_X509(bio, static_cast<X509*>(p)); },
                                      x509.get());
     fs::create_directories(cert.parent_path());
-    write_private(key, key_pem);
+    write_file_private(key, key_pem);
     write_file_atomic(cert, cert_pem);
 }
 

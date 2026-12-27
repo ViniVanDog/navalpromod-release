@@ -147,6 +147,7 @@ ordered_json App::info() {
                         {"arenaPack", pack_sha},
                         {"arenaPackBytes", pack->size()}};
     if (config.tls_port) info["tlsPort"] = config.tls_port;
+    if (promod.demos && !promod.demos->fingerprint().empty()) info["demoKey"] = promod.demos->fingerprint();
     if (updates && !updates->available().empty()) info["updateAvailable"] = updates->available();
     return info;
 }
@@ -255,7 +256,7 @@ ordered_json App::join(const ordered_json& body, const std::string& ip, const st
     log_info("join " + identity.account + " as " + py_repr(player->name) + " from " + ip + " (" +
                  (identity.verified ? "Steam verified" : "client key") + ")",
              kWebSource);
-    return ordered_json{{"ok", true},
+    ordered_json joined{{"ok", true},
                         {"token", token},
                         {"name", player->name},
                         {"flag", player->flag},
@@ -263,6 +264,45 @@ ordered_json App::join(const ordered_json& body, const std::string& ip, const st
                         {"protocol", kProtocol},
                         {"arenaPack", pack_sha},
                         {"info", info()}};
+    if (land) {
+        const std::vector<int> wanted = land->wanted();
+        if (!wanted.empty()) joined["landWanted"] = wanted;
+    }
+    return joined;
+}
+
+// {"pieces": [{"id": 3, "heights": "<base64>"}, ...]} -> {"ok", "landWanted"}.
+json App::take_land(const json& body, const std::string& account) {
+    const auto pieces = body.find("pieces");
+    if (!land || pieces == body.end() || !pieces->is_array() || pieces->empty()) throw PromodError("no arena land in this request");
+    int taken = 0, refused = 0;
+    const std::size_t before = land->wanted().size();
+    for (const json& piece : *pieces) {
+        std::optional<std::string> heights;
+        if (piece.is_object() && piece.contains("id") && piece["id"].is_number_integer() && piece.contains("heights") &&
+            piece["heights"].is_string())
+            heights = base64_decode(piece["heights"].get_ref<const std::string&>());
+        const long long id = heights ? piece["id"].get<long long>() : -1;
+        if (heights && id >= 0 && id <= 1 << 20 && land->add(static_cast<int>(id), *heights)) ++taken;
+        else ++refused;
+    }
+    land->save();
+    const std::vector<int> wanted = land->wanted();
+    // A request that brought nothing new is logged once a minute at most: a
+    // player may send 20 a second.
+    bool worth_a_line = wanted.size() < before;
+    if (!worth_a_line && refused) {
+        const double now = now_();
+        std::lock_guard<std::mutex> guard(locked_lock_);
+        worth_a_line = now >= land_refusal_logs_;
+        if (worth_a_line) land_refusal_logs_ = now + 60;
+    }
+    if (worth_a_line)
+        log_info("arena land from " + account + ": " + std::to_string(taken) + " taken" +
+                     (refused ? ", " + std::to_string(refused) + " refused (not this pack's land)" : "") + ", " +
+                     std::to_string(wanted.size()) + " still missing",
+                 kWebSource);
+    return json{{"ok", true}, {"taken", taken}, {"landWanted", wanted}};
 }
 
 Reply App::guarded(const Request& request, const std::function<Reply()>& handler) {
@@ -318,6 +358,16 @@ Reply App::handle(const Request& request) {
         return guarded(request, [&] {
             if (joins_.delay(address_key(request.ip)) > 5) throw JoinRefused("slow", "too many joins; wait a moment", client_text("too_many_joins"));
             return json_reply(200, join(body_of(request), request.ip, request.host, request.local_ip));
+        });
+    if (path == "/promod/land")
+        return guarded(request, [&] {
+            std::string account;
+            {
+                std::lock_guard<std::recursive_mutex> guard(promod.lock);
+                if (const auto player = promod.player(request.session, request.ip)) account = player->account;
+            }
+            if (account.empty()) return json_reply(401, failure("session", "join the server first", client_text("join_first")));
+            return json_reply(200, ordered_json(take_land(body_of<json>(request), account)));
         });
     if (path == "/promod/call")
         return guarded(request, [&] {

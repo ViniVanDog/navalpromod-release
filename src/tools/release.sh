@@ -21,7 +21,6 @@
 # come from the top of the repository.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$PWD
 top=$(cd .. && pwd)
 dist=$top/dist
 mkdir -p "$dist"
@@ -30,6 +29,7 @@ version=$(sed -n 's/.*kVersion = "\(.*\)";/\1/p' server/lobby/web.h)
 [ -n "$version" ] || { echo "no kVersion in server/lobby/web.h" >&2; exit 1; }
 client_version=$(sed -n 's/.*public const string Text = "\(.*\)";/\1/p' client/loader/LobbySession.cs)
 [ "$client_version" = "$version" ] || { echo "client Version.Text $client_version != lobby $version" >&2; exit 1; }
+python3 server/tools/version_check.py  # also the protocol, and the released versions
 # What ships is what is committed: no change and no untracked file anywhere
 # under src/ (the lobby build compiles every .cpp it finds, the installer is
 # built from client/).
@@ -41,10 +41,11 @@ client_version=$(sed -n 's/.*public const string Text = "\(.*\)";/\1/p' client/l
   echo "no frozen saved state for $version: in src/server run" >&2
   echo "  python3 tools/e2e_state.py --make $version" >&2
   echo "then commit server/tests/state/$version" >&2; exit 1; }
+arenas=server/arenas
+python3 server/tools/ship_arenas.py --check "$arenas"
 tools/build_native.sh
 server/lobby/tests/windows.sh > "$dist/lobby-tests-windows.txt" 2>&1 || { tail -40 "$dist/lobby-tests-windows.txt" >&2; exit 1; }
 (cd server && python3 -m promod_server.datapack --out "$dist/gamedata.pak")
-arenas=server/arenas
 profile=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["profile"])' "$arenas/server/manifest.json")
 case $profile in promod-ocean-*) ;; *) echo "$arenas is not an ocean-base pack ($profile)" >&2; exit 1 ;; esac
 stage=$(mktemp -d)
@@ -54,11 +55,9 @@ for os in linux-x64 linux-arm64 win-x64; do
   name="promod-server-$version-$os"
   git -C "$top" archive --format=tar --prefix="$name/" HEAD:src server | tar -x -C "$stage"
   git -C "$top" archive --format=tar --prefix="$name/" HEAD LICENSE README.md docs | tar -x -C "$stage"
-  mkdir -p "$stage/$name/server/native/bin" "$stage/$name/server/arenas/server" "$stage/$name/server/arenas/client"
+  mkdir -p "$stage/$name/server/native/bin"
   cp "$dist/gamedata.pak" "$stage/$name/server/"
-  cp $arenas/maps.json "$stage/$name/server/arenas/"
-  cp $arenas/server/height_terrain_navigation.png $arenas/server/manifest.json "$stage/$name/server/arenas/server/"
-  cp $arenas/client/promod-arenas.zip "$stage/$name/server/arenas/client/"
+  python3 server/tools/ship_arenas.py "$arenas" "$stage/$name/server/arenas"
   if [ $os != win-x64 ]; then
     install -m 755 "$dist/native/$os/promod-battle" "$stage/$name/server/native/bin/"
     install -m 755 "$dist/native/$os/promod-server" "$stage/$name/server/"
@@ -74,8 +73,9 @@ for os in linux-x64 linux-arm64 win-x64; do
   echo "$dist/${made[-1]}"
 done
 
-tar -C "$arenas" -czf "$dist/promod-arenas-$profile.tar.gz" --transform "s,^\.,promod-arenas-$profile," \
-  -C "$top/docs" ./NOTICE -C "$root/$arenas" ./maps.json ./server/height_terrain_navigation.png ./server/manifest.json ./client/promod-arenas.zip
+python3 server/tools/ship_arenas.py "$arenas" "$stage/promod-arenas-$profile"
+cp "$top/docs/NOTICE" "$stage/promod-arenas-$profile/"
+tar -C "$stage" -czf "$dist/promod-arenas-$profile.tar.gz" "promod-arenas-$profile"
 echo "$dist/promod-arenas-$profile.tar.gz"
 made+=("promod-arenas-$profile.tar.gz")
 

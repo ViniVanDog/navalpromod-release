@@ -66,7 +66,7 @@ compile() {
     name="$(basename "$(dirname "$source_path")")_$(basename "${source_path%.*}")"
     object="$build/$name.o"
     if [[ -f "$object" && ! "$source_path" -nt "$object" ]] &&
-       [[ -z "$(find "$here" "$third" \( -name '*.h' -o -name '*.hpp' \) -newer "$object" -print -quit 2>/dev/null)" ]]; then
+       [[ -z "$(find "$here" "$third" "$here/../native/common" \( -name '*.h' -o -name '*.hpp' \) -newer "$object" -print -quit 2>/dev/null)" ]]; then
         return 0
     fi
     # shellcheck disable=SC2086

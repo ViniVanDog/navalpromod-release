@@ -40,7 +40,12 @@ namespace Promod.Client
             Ping();
             ArenaDecoding();
             ShippedArenas();
+            PackWithoutHeightMap();
+            VotePictures();
             ArenaCaching();
+            LandFromGame();
+            LandSending();
+            LandOfTheRealGame();
             SessionRules();
             FitsKeptAndLeaving();
             CareersHeld();
@@ -58,7 +63,18 @@ namespace Promod.Client
             ItemChecks();
             ProtonLauncher();
             ServerLinks();
+            DemoFiles();
+            DemoFolder();
+            DemoLooks();
+            DemoSecrets();
+            DemoDisk();
+            DemoSeals();
+            DemoSigned();
+            DemoNotaries();
+            DemoHeavy();
+            DemoAims();
             LoadoutSpeed();
+            HostileServer();
             Console.WriteLine(checks + " checks, " + failures + " failed");
             return failures == 0 ? 0 : 1;
         }
@@ -67,6 +83,13 @@ namespace Promod.Client
         private static void Escape()
         {
             Check("a connection closed in the draft: the round is over", true, Rules.RoundOver("draft-picks", false));
+            JArray vote = JArray.Parse(@"[{""set"":""line"",""map"":""a"",""votes"":0},{""set"":""coastal"",""map"":""a"",""votes"":0}]");
+            string before = Rules.VoteKey("map", vote); vote[0]["votes"] = 3;
+            Check("a vote cast keeps the cards", before, Rules.VoteKey("map", vote));
+            vote[0]["map"] = "b";
+            Check("another choice makes new cards", false, before == Rules.VoteKey("map", vote));
+            Check("the vote on the map after the one on the set makes new cards", false, Rules.VoteKey("set", vote) == Rules.VoteKey("map", vote));
+            Check("no vote, no cards", "", Rules.VoteKey(null, vote));
             Check("on the scoreboard", true, Rules.RoundOver("intermission", false));
             Check("while the next battle loads", true, Rules.RoundOver("loading", false));
             Check("the next battle is offered", true, Rules.RoundOver("active", true));

@@ -39,13 +39,14 @@ SERVER = SRC / 'server'
 sys.path.insert(0, str(SERVER / 'tools'))
 sys.path.insert(0, str(SERVER))
 
+import ship_arenas  # noqa: E402
 from e2e_round import Captain, Failure  # noqa: E402
 from lobby_process import Lobby  # noqa: E402
 from promod_server.datapack import read_header  # noqa: E402
 
 NEEDED = ['LICENSE', 'README.md', 'docs/NOTICE', 'server/gamedata.pak', 'server/server.cfg.example',
           'server/arenas/maps.json', 'server/arenas/server/manifest.json',
-          'server/arenas/server/height_terrain_navigation.png', 'server/arenas/client/promod-arenas.zip',
+          'server/arenas/client/promod-arenas.zip',
           'server/data/draft_rules.json', 'server/rulesets/official.json', 'server/rulesets/match/ruleset.json',
           'server/rulesets/public/ruleset.json', 'server/release-key.pub.pem', 'server/tools/update.sh']
 SYSTEMS = {'linux-x64': ('', 'ELF 64-bit LSB', 'x86-64'), 'linux-arm64': ('', 'ELF 64-bit LSB', 'aarch64'),
@@ -98,13 +99,15 @@ def contents(name, folder, system):
         check(f'{name}: {program} built for {system}', kind in described and arch in described, described.strip())
         if not exe:
             check(f'{name}: {program} is executable', os.access(path, os.X_OK))
-    pack = folder / 'server/arenas/client/promod-arenas.zip'
-    manifest = folder / 'server/arenas/server/manifest.json'
-    if pack.is_file() and manifest.is_file():
-        with zipfile.ZipFile(pack) as z:
-            client = json.loads(z.read('manifest.json'))
-        check(f'{name}: the arena pack the client gets matches the server\'s',
-              client.get('profile') == json.loads(manifest.read_text())['profile'])
+    arenas = folder / 'server/arenas'
+    try:
+        shipped, wrong = ship_arenas.files(arenas), ''
+    except ship_arenas.PackError as error:
+        shipped, wrong = [], str(error)
+    check(f'{name}: the arena pack is whole, for players and the server', not wrong, wrong)
+    if shipped:
+        extra = sorted(set(str(path.relative_to(arenas)) for path in arenas.rglob('*') if path.is_file()) - set(shipped))
+        check(f'{name}: no other land beside the arena pack', not extra, f'found {extra[:5]}')
 
 
 def config(server_dir, port):

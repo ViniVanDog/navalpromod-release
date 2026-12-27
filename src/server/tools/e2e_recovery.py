@@ -264,7 +264,7 @@ def main():
     listener = (SERVER / 'native/bin/promod-battle').resolve()
     for needed in (listener, PROBE):
         if not needed.exists():
-            raise SystemExit(f'{needed} is missing: run native/build.sh and tools/battle_probe/build.sh')
+            raise SystemExit(f'{needed} is missing: this test needs the battle server and the headless battle client')
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         cfg = config(folder, port, listener, maps='santos@coastal')

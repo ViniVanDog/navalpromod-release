@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using NavalAction.Client.Battle;
 using NavalAction.Client.Battle.CameraShipSystem;
+using NavalAction.Client.Battle.Ship;
 
 namespace Promod.Client
 {
@@ -123,12 +125,31 @@ namespace Promod.Client
 
         private void Update()
         {
-            if (view == null) return;
+            if (view == null) { CaptureBattleInput(); return; }
             // Esc closes it in battle, on release like the game's own check,
             // and not in the frame Esc opened it.
             if (view.Visible && PromodClient.InBattle() && Input.GetKeyUp(KeyCode.Escape) && !SettingsWindow.TakesKeys
                 && Time.frameCount != openedFrame) view.Toggle();
             CaptureBattleInput();
+        }
+
+        // After the game's own Update, which sets each ship's name again every frame.
+        private void LateUpdate() { HideNames(view != null && view.CapturesBattleInput); }
+
+        // The game writes the ships' names with its old interface (OnGUI), over everything else: not while the panel is up.
+        private bool namesHidden;
+        private void HideNames(bool hidden)
+        {
+            if (!hidden && !namesHidden) return;
+            namesHidden = hidden;   // while it is up, every frame: a ship may have come since
+            ClientEntityManager entities = BattleClient.Instance == null ? null : BattleClient.Instance.GetClientEntityManager();
+            if (entities == null || !entities.TheClientShipsManager) return;
+            Dictionary<int, BaseEntity>.Enumerator ships = entities.TheClientShipsManager.EntitiesEnumerator;
+            while (ships.MoveNext())
+            {
+                ClientShipController ship = ships.Current.Value as ClientShipController;
+                if (ship != null && ship.shipScreenInfo != null) ship.shipScreenInfo.SetCulling(hidden);
+            }
         }
 
         internal void ToggleFromKey()
@@ -159,7 +180,7 @@ namespace Promod.Client
         private bool CaptureBattleInput()
         {
             ScreenManager screen = ScreenManager.Instance;
-            bool wanted = view != null && view.CapturesBattleInput
+            bool wanted = (view != null && view.CapturesBattleInput || DemoBar.Asking)
                 && screen != null && screen.CurrentState == ScreenManager.EState.INGAME_HUD;
             if (!wanted || capturedScreen != null && capturedScreen != screen) ReleaseBattleInput();
             if (!wanted) return false;

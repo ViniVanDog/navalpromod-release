@@ -5,6 +5,7 @@
 #pragma once
 
 #include "battle.h"
+#include "demos.h"
 #include "draft.h"
 #include "fittings.h"
 #include "model.h"
@@ -91,6 +92,7 @@ struct Player {
     std::map<std::string, SetLoadout> sets;
     SetLoadout fallback;  // for a set he sent nothing for (an older client's one list)
     Pace kit_pace, watch_pace, seat_pace;
+    json demo_seals;  // for the next state reply: the answer to the seal its call brought
 
     const SetLoadout& kit_of(const std::string& set) const {
         const auto found = sets.find(set);
@@ -164,6 +166,7 @@ struct PromodOptions {
     long long port = 0;
     std::vector<Hull> hulls;
     double intermission = 12, round_minutes = 15;
+    double vote_seconds = 0;  // see Config::vote_seconds
     bool allow_preview = false;
     bool visitors_watch = false;  // see Config::visitors_watch
     bool bots = false;            // see Config::bots
@@ -171,6 +174,8 @@ struct PromodOptions {
     bool daylight_hold = false;   // see Config::daylight_hold
     std::optional<SpawnSettings> spawn_settings;  // see Config::spawn_random; none: fixed lines
     std::vector<std::string> only_maps;
+    // Whether an arena's land is here (land.h); none: every arena's is.
+    std::function<bool(const std::string&)> arena_ready;
     std::optional<json> rules;
     std::function<bool(const std::string&)> preset_ready;  // default: complete_preset
     std::optional<Engagement> engagement;  // default: the rules' engagement block
@@ -182,6 +187,7 @@ struct PromodOptions {
     long long max_players = 16;  // see Config::max_players: how far they may grow
     double ready_up_timeout = 120;  // see Config::ready_up_timeout; 0: never
     std::string instance_id = "promod", sailing_model = "nostalgia";
+    std::shared_ptr<Demos> demos;  // none: no seals and no server demos (tests)
     std::shared_ptr<const Economy> economy;  // default: Economy::load()
 };
 
@@ -207,6 +213,9 @@ public:
     bool ready_up = false;
     double ready_up_timeout = 120;
     bool visitors_watch = false;  // a visitor may watch the round
+    std::shared_ptr<Demos> demos;
+    // Who sailed or watched this round, with their name in it: their demo's last seal comes after its end.
+    std::map<std::string, std::string> demo_names;
     bool bots = false;            // unclaimed hulls sail with bot captains
     BotSettings bot_settings;     // how they play (the roster's bot lines)
     bool daylight_hold = false;   // rounds held at one daylight hour, not swept
@@ -222,6 +231,21 @@ public:
     std::string host;
     long long port;
     double intermission, round_minutes;
+    // After a round's results its captains vote on the next set, then on one of
+    // its maps: the seconds each vote may take (0: the rotation decides).
+    double vote_seconds = 0;
+    bool vote_due = false;  // the results are up, the votes come next
+    struct NextVote {
+        struct Choice {
+            std::string set;
+            std::optional<std::size_t> arena;  // in maps; none: the vote on the set
+            const char* why;    // "favourite", "random", or "" (a favourite's place, no votes for it yet)
+        };
+        std::vector<Choice> choices;              // sets: the rotation's next first
+        std::map<std::string, std::size_t> cast;  // account -> choice
+        bool on_map() const { return choices.front().arena.has_value(); }
+    };
+    std::optional<NextVote> vote;
     Engagement engagement;
     std::recursive_mutex lock;
     StopEvent stop;
@@ -284,9 +308,23 @@ public:
     const json& arena() const { return maps.at(index); }
     std::shared_ptr<const DraftValidator> current_validator() { return validator(mode, arena()); }
     void validate_ship(const json& preset);
+    std::vector<std::string> sets_next(const json& rotation) const;
+    std::vector<std::size_t> arenas_next(const json& rotation, const std::string& set, bool any) const;
+    void go_to(const std::string& set, std::size_t arena);
     void advance();
+    bool vote_on_set(double now);
+    bool vote_on_map(const std::string& set, double now);
+    bool next_vote(double now);
+    std::vector<long long> vote_counts() const;
+    std::vector<std::size_t> arenas_to_vote(const std::string& set) const;
+    void cast_vote(const std::string& account, const json& set, const json& map);
+    json vote_view(const std::string& account) const;
     // On start: the set and map the rotation was on, if they still exist.
     bool resume_rotation();
+    std::function<bool(const std::string&)> arena_ready;  // see PromodOptions
+    bool land_here(const json& arena_) const { return !arena_ready || arena_ready(arena_.at("id").get<std::string>()); }
+    // False while no arena has its land: rounds wait for a player's game to send some.
+    bool find_land();
 
     // -- fittings
     const Template& ship(const std::string& preset) const;
@@ -359,6 +397,7 @@ public:
                         const json& slot, const std::string& preset = "-");
     void await_ack(const std::string& generation, long long number);
     std::string battle_name(const Player& player) const;
+    json battle_centre() const;
     json battle_params(const Player& player) const;
     json join_token(const Player& player) const;
     std::optional<BattleResult> result();  // read like snapshot()

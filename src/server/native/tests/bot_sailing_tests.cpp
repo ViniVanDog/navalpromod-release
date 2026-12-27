@@ -1,5 +1,5 @@
 // How bot captains sail around other hulls: keeping clear of a stopped ship,
-// and working free after a collision. Each case steps a real BattleServer
+// and working free after a collision; and where the balls of a broadside are sent. Each case steps a real BattleServer
 // (step_simulation: the bots' decisions, sails, yards, movement, contacts)
 // without a socket and without the game's data, so it runs in CI. The hulls
 // sail with the retired client's own numbers (data/nostalgia_sailing.tsv);
@@ -255,6 +255,19 @@ struct BattleServerTest {
     void take(int slot) {
         BattleClient client;
         server->begin_command(client, slot);
+    }
+    void settle(const naval::luck::Shots& luck) {
+        server->shot_luck = luck;
+        server->luck_shots.clear();
+    }
+    // A broadside of all that side's guns, loaded: where each ball is sent.
+    std::vector<PlannedBullet> fire(int index, unsigned char side) {
+        reset_cannon_reloads(ships()[index]);
+        server->scheduled_bullets.clear();
+        std::vector<PlannedBullet> plans;
+        if (!server->fire_ship(index, make_bot_fire_context(ships()[index], side, 0.0f, 400.0f, 3.0f))) return plans;
+        for (const ScheduledBullet& bullet : server->scheduled_bullets) plans.push_back(bullet.plan);
+        return plans;
     }
     void step() {
         // The battle's clock is this loop's: a shot reads the time now.
@@ -769,6 +782,61 @@ TEST_CASE("a captain who takes a bot's ship while it works free finds the yards 
 }
 
 }  // namespace
+
+TEST_CASE("each ball is sent where the round's luck says, whoever has the ship, and no draw comes twice") {
+    BattleServerTest t(0.0f, 1);
+    t.add(2, 0, false, 0.0f, 0.0f, 0.0f);
+    t.add(1, 1, true, 0.0f, 900.0f, 0.0f);
+    const auto spread = [&](int index) {
+        for (auto& module : t.ships()[index].loadout.modules) module.cannon_dispersion_per100m = module.cannon_dispersion_vertical_per100m = 5.0f;
+        t.ships()[index].loadout.modules.back().cannon_bullets_per_shot = index == 1 ? 3 : 1;
+    };
+    spread(0);
+    spread(1);
+    t.begin();
+    const naval::luck::Shots luck(naval::luck::round_key("round", std::string(64, 'a')));
+    const auto fits = [&](const std::vector<PlannedBullet>& plans, int ship, int shot) {
+        int right = 0;
+        for (const PlannedBullet& plan : plans) {
+            const naval::luck::Draw draw = luck.ball(ship, shot, plan.deck, plan.cannon, plan.shot_index);
+            const Vec3 spot = plan.aim + plan.across * (draw.across - 0.5f) + plan.along * (draw.along - 0.5f);
+            right += length_xz(spot - plan.ship_space_target) < 0.01f;
+        }
+        return !plans.empty() && right == static_cast<int>(plans.size());
+    };
+    CHECK_FALSE(fits(t.fire(0, 1), 0, 1));  // no luck from the lobby (an older one): this server's own chance
+    t.settle(luck);
+    CHECK(fits(t.fire(0, 1), 0, 1));
+    CHECK(fits(t.fire(0, 2), 0, 2));  // the other side is the ship's next shot
+    const auto grape = t.fire(1, 2);
+    CHECK(grape.size() == 30);
+    CHECK(fits(grape, 1, 1));  // another ship's are its own, and each pellet's
+    // A captain is let onto a bot's ship: another ship on that slot, and the slot's shots go on.
+    const int broadsides = t.ships()[1].broadsides;
+    CHECK(broadsides == 1);
+    BattleShip fresh = hull_of(1);
+    fresh.scene_id = 101;
+    fresh.team = 1;
+    t.ships()[1] = fresh;
+    spread(1);
+    CHECK(fits(t.fire(1, 2), 1, 2));
+}
+
+TEST_CASE("the round's luck is read from the roster, whole or not at all") {
+    const std::string path = "/tmp/promod-luck-" + std::to_string(getpid()), key(64, 'c');
+    const auto read = [&](const std::string& text) {
+        std::ofstream(path, std::ios::trunc) << text;
+        return read_roster_luck(path);
+    };
+    CHECK(read("#battle a\n#luck " + key + "\n#token 0 b\nbot\t0\t2\tSurprise\tX\n") == key);
+    CHECK(read("#luck " + key + "\r\n") == key);
+    CHECK(read("#battle a\nbot\t0\t2\tSurprise\tX\n").empty());
+    CHECK(read("#luck " + key.substr(1) + "\n").empty());
+    CHECK(read("#luck " + key.substr(1) + "g\n").empty());
+    CHECK(read("bot\t0\t2\tSurprise\tX\n#luck " + key + "\n").empty());  // never past the ships: a name can't bring one
+    std::remove(path.c_str());
+    CHECK(read_roster_luck(path).empty());
+}
 
 int main(int argc, char** argv) {
     static Quiet quiet;

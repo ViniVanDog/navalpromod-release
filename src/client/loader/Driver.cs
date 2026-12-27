@@ -41,6 +41,7 @@ namespace Promod.Client
 
         // Session (LobbySession: the HTTP side).
         private LobbySession session;
+        private LandSender land;   // arena land the server asked for, from this game
         private string serverAddress { get { return session.Address; } }
         private string token { get { return session.Token; } }
         private string joinedName { get { return session.Name; } }
@@ -57,12 +58,19 @@ namespace Promod.Client
         private void Awake()
         {
             profile = Profile.Load();
+            SettingsWindow.Demos = profile;
             Http.Book = profile.Tls;
             panel = PromodPanel.Attach(gameObject);
             chat = PromodBattleChat.Attach(gameObject);
-            chat.PlayerName = () => joinedName ?? profile.Name;
+            chat.PlayerName = () => DemoPlayer.Active ? DemoPlayer.Player : joinedName ?? profile.Name;
             chat.Covered = () => showInBattle || panel.Covering;
             session = new LobbySession(
+                delegate(string url, JObject body, string token, LobbySession.Answer answer)
+                {
+                    Http.Post(url, body, token, delegate(JObject reply, string error, int status, float ms) { answer(reply, error, status); });
+                },
+                delegate { return Time.unscaledTime; });
+            land = new LandSender(
                 delegate(string url, JObject body, string token, LobbySession.Answer answer)
                 {
                     Http.Post(url, body, token, delegate(JObject reply, string error, int status, float ms) { answer(reply, error, status); });
@@ -87,8 +95,10 @@ namespace Promod.Client
                 if (waiting != null) panel.FitAhead(ship, waiting);
                 panel.Status(false, reply.Value<string>("error"));
             };
+            session.DemoSeal = DemoRecorder.Seal;
             session.StateReplied = delegate(JObject reply)
             {
+                DemoRecorder.Seals(reply["demoSeals"] as JObject);
                 ItemScales.Apply(reply["itemScales"] as JObject);  // the server's item values, in the game's screens
                 FollowBattle();
                 panel.Reply(reply, false, lobbyError);
@@ -104,7 +114,7 @@ namespace Promod.Client
         }
 
         // Any way out (Quit, the menu's Exit, closing the window) passes here.
-        private void OnApplicationQuit() { if (profile != null) profile.Flush(); StopLan(); QuitWatchdog.Arm(); }
+        private void OnApplicationQuit() { if (profile != null) profile.Flush(); StopLan(); EndRecording(); QuitWatchdog.Arm(); }
 
         // The browser and the Captain page are built in the language of the
         // moment: Prepare builds them again (builtLanguage).
@@ -128,12 +138,17 @@ namespace Promod.Client
             profile.SaveIfDue(Time.unscaledTime);   // loadout clicks, once a moment later (Profile.SaveSoon)
             Updater.MastersChanged = false;
             Arenas.Update();
+            DemoRecorder.Tick();
+            DemoPlayer.Tick();
+            DemoTick();
             if (PromodClient.InBattle()) FrameStats.Tick(state != null ? state.Value<string>("mapId") : null);
             else if (CaptainShown) FrameStats.TickCaptain();   // the loadouts: so a stutter there comes with numbers too
             else FrameStats.Reset();
             SendPendingJoin();
             ExpireSteamTicket();
             session.Tick();
+            if (session.LandWanted != null && Arenas.Ready(session.Url, session.ArenaSha, arenaBytes))
+                land.Tick(session.Url, session.Token, Arenas.GameLand);
             LocalTick();
             LanTick();
             BrowserTick();
@@ -287,6 +302,7 @@ namespace Promod.Client
             string url = Http.ServerUrl(address, DefaultPort);
             string name = Profile.CleanName(profile.Name);
             if (joining) return;
+            if (DemoPlayer.Active) LeaveBattle(null);   // a server link clicked while a demo plays
             kickMessage = null;
             Changed();
             if (url == null) { JoinFailed(Lang.T("browser.not_a_server_address", RichText.Plain(address, 100)), null); return; }
@@ -357,6 +373,7 @@ namespace Promod.Client
                 shownEquipment = null;
                 panel.KeepsLoadouts = standardRules;
                 Arenas.Ready(session.Url, session.ArenaSha, arenaBytes);  // fetch it while the draft runs
+                land.Begin(session.Token, session.LandWanted);
                 browserError = string.Empty;
                 if (address != local.Address) profile.Remember(address);   // it is gone with the game
                 if (panel.Begin(Send)) Log.Info("native lobby open");
@@ -445,14 +462,24 @@ namespace Promod.Client
                 if (Arenas.Failure != null) lobbyError = Arenas.Failure;
                 return;   // the next poll asks again
             }
-            if (!PromodClient.EnterBattle(session.Enter(battle))) lobbyError = Lang.T("browser.the_game_is_not_ready");
+            if (Arenas.WrongLand(state != null ? state.Value<string>("mapId") : null))
+            {
+                lobbyError = Lang.T("connection.arena_land_differs");
+                return;
+            }
+            BattleTicket ticket = session.Enter(battle);
+            if (!PromodClient.EnterBattle(ticket)) { lobbyError = Lang.T("browser.the_game_is_not_ready"); return; }
+            Record(ticket);
         }
 
         // Leave, the end of a round, a lost connection or a kick.
         public void LeaveBattle(string reason)
         {
             kickMessage = Limits.Cut(reason, Limits.MaxMessage);
+            EndRecording();
             if (token != null) session.Left();
+            DemoPlayer.Stop();
+            watched = null;
             PromodClient.BackToMenu();
         }
     }

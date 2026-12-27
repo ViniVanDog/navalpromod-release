@@ -55,21 +55,39 @@ namespace Promod.Client
                 Console.WriteLine("skip: shipped arena pack (no PROMOD_ARENAS folder)");
                 return;
             }
-            string zipPath = Path.Combine(arenas, "client", "promod-arenas.zip");
-            byte[] zip = File.ReadAllBytes(zipPath);
+            CheckPack("shipped pack", arenas);
+        }
+
+        // A pack's folder as a server has it: what the client draws is what the server grounds ships on.
+        private static void CheckPack(string what, string arenas)
+        {
+            byte[] zip = File.ReadAllBytes(Path.Combine(arenas, "client", "promod-arenas.zip"));
             ArenaCanvas canvas;
+            JObject client;
             using (ZipArchive archive = new ZipArchive(new MemoryStream(zip)))
-                canvas = ArenaPack.Decode(delegate(string name)
+            {
+                Func<string, byte[]> read = delegate(string name)
                 {
                     ZipArchiveEntry entry = archive.GetEntry(name);
                     if (entry == null) throw new InvalidDataException(name + " missing");
                     using (Stream stream = entry.Open()) using (MemoryStream copy = new MemoryStream()) { stream.CopyTo(copy); return copy.ToArray(); }
-                });
+                };
+                client = JObject.Parse(Encoding.UTF8.GetString(read("manifest.json")));
+                canvas = ArenaPack.Decode(read);
+            }
             JObject server = JObject.Parse(File.ReadAllText(Path.Combine(arenas, "server", "manifest.json")));
-            Check("shipped pack: profile matches the server's", server.Value<string>("profile"), canvas.Profile);
+            Check(what + ": profile matches the server's", server.Value<string>("profile"), canvas.Profile);
+            if (server["land"] != null) CheckLand(what, arenas, server["land"], client, canvas);
+            else CheckHeightMap(what, arenas, canvas);
+            Console.WriteLine(what + " " + canvas.Profile + ": " + canvas.Pieces + " pieces, " + zip.Length + " bytes");
+        }
+
+        // One height map with all of the pack's land: pixel for pixel.
+        private static void CheckHeightMap(string what, string arenas, ArenaCanvas canvas)
+        {
             int width, height;
             byte[] alpha = PngAlpha(Path.Combine(arenas, "server", "height_terrain_navigation.png"), out width, out height);
-            Check("shipped pack: canvas is the server map's size", width + "x" + height, canvas.Size + "x" + canvas.Size);
+            Check(what + ": canvas is the server map's size", width + "x" + height, canvas.Size + "x" + canvas.Size);
             int wrong = 0, first = -1;
             for (int row = 0; row < height && width == canvas.Size; row++)
                 for (int column = 0; column < width; column++)
@@ -78,9 +96,93 @@ namespace Promod.Client
                         if (first < 0) first = row * width + column;
                         wrong++;
                     }
-            Check("shipped pack: pixels differing from the server's height map"
+            Check(what + ": pixels differing from the server's height map"
                   + (first >= 0 ? " (first at row " + first / width + ", column " + first % width + ")" : ""), 0, wrong);
-            Console.WriteLine("shipped arena pack " + canvas.Profile + ": " + canvas.Pieces + " pieces, " + zip.Length + " bytes");
+        }
+
+        // Land by its pieces (NAPROMOD2): the same places and hashes on both
+        // sides, and the pack's own pieces there for the server too, as no
+        // player's game can send those.
+        private static void CheckLand(string what, string arenas, JToken land, JObject client, ArenaCanvas canvas)
+        {
+            Check(what + ": canvas is the server's size", (int)land["canvas"], canvas.Size);
+            Check(what + ": as many pieces as the server", ((JArray)land["pieces"]).Count, canvas.Pieces);
+            Check(what + ": arenas whose land differs from the server's", "", string.Join(", ", LandThatDiffers(arenas, land, client, canvas)));
+        }
+
+        private static List<string> LandThatDiffers(string arenas, JToken land, JObject client, ArenaCanvas canvas)
+        {
+            var drawn = new Dictionary<int, JToken>();
+            foreach (JToken piece in client["pieces"]) drawn[(int)piece["id"]] = piece;
+            var wrong = new List<string>();
+            foreach (JToken piece in land["pieces"])
+            {
+                int id = (int)piece["id"], x = (int)piece["x"], y = (int)piece["y"], w = (int)piece["w"], h = (int)piece["h"];
+                string sha = (string)piece["sha256"];
+                JToken same;
+                bool good = drawn.TryGetValue(id, out same) && (int)same["x"] == x && (int)same["y"] == y && (int)same["w"] == w && (int)same["h"] == h;
+                if (good && same["fromX"] != null) good = (string)same["sha256"] == sha;
+                else if (good)
+                {
+                    string own = Path.Combine(arenas, "server", "land", sha + ".alpha");
+                    byte[] heights = File.Exists(own) ? File.ReadAllBytes(own) : new byte[0];
+                    good = heights.Length == w * h && ArenaPack.Sha256(heights) == sha;
+                    for (int row = 0; good && row < h; row++)
+                        for (int column = 0; good && column < w; column++)
+                            good = canvas.Alpha[(canvas.Size - 1 - (y + row)) * canvas.Size + x + column] == heights[row * w + column];
+                }
+                if (!good) wrong.Add((string)piece["arena"]);
+            }
+            return wrong;
+        }
+
+        // CheckPack on a made-up pack of the newer kind: an arena cut from the
+        // game, and one of the pack's own.
+        private static void PackWithoutHeightMap()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "promod-pack-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                byte[] own = Fill(4 * 3, 7);
+                own[0] = 40;
+                string sha = ArenaPack.Sha256(own);
+                JObject game = GamePiece(1, 0, 100), mine = Piece(2, 100, 50, 4, 3, own);
+                var files = Pack(256, new[] { game, mine }, format: ArenaPack.FormatFromGame);
+                files.Remove("pieces/1.alpha");   // the pack never holds the game's land
+                Directory.CreateDirectory(Path.Combine(folder, "client"));
+                Directory.CreateDirectory(Path.Combine(folder, "server", "land"));
+                using (ZipArchive zip = ZipFile.Open(Path.Combine(folder, "client", "promod-arenas.zip"), ZipArchiveMode.Create))
+                    foreach (KeyValuePair<string, byte[]> file in files)
+                        using (Stream stream = zip.CreateEntry(file.Key).Open()) stream.Write(file.Value, 0, file.Value.Length);
+                Func<JObject, string, string, JObject> known = (piece, arena, hash) => new JObject { ["id"] = piece["id"], ["x"] = piece["x"], ["y"] = piece["y"],
+                    ["w"] = piece["w"], ["h"] = piece["h"], ["arena"] = arena, ["sha256"] = hash };
+                JObject server = new JObject { ["profile"] = "test-profile", ["land"] = new JObject { ["canvas"] = 256,
+                    ["pieces"] = new JArray(known(game, "arena-1", (string)game["sha256"]), known(mine, "own", sha)) } };
+                File.WriteAllText(Path.Combine(folder, "server", "manifest.json"), server.ToString());
+                string kept = Path.Combine(folder, "server", "land", sha + ".alpha");
+                File.WriteAllBytes(kept, own);
+                CheckPack("made-up pack", folder);
+                JObject client = JObject.Parse(Encoding.UTF8.GetString(files["manifest.json"]));
+                ArenaCanvas canvas = ArenaPack.Decode(Reader(files));
+                File.Delete(kept);
+                Check("a pack's own land missing for the server is noticed", "own", string.Join(",", LandThatDiffers(folder, server["land"], client, canvas)));
+                File.WriteAllBytes(kept, own);
+                server["land"]["pieces"][0]["x"] = 1;
+                Check("an arena in another place for the server is noticed", "arena-1", string.Join(",", LandThatDiffers(folder, server["land"], client, canvas)));
+            }
+            finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        }
+
+        // The vote's pictures go with its panel. The panel needs the game to run, so this reads its source.
+        private static void VotePictures()
+        {
+            string sources = Environment.GetEnvironmentVariable("PROMOD_LOADER_SOURCES");
+            if (string.IsNullOrEmpty(sources)) { Console.WriteLine("skip: the vote's pictures (PROMOD_LOADER_SOURCES not set)"); return; }
+            string vote = File.ReadAllText(Path.Combine(sources, "VotePanel.cs")), view = File.ReadAllText(Path.Combine(sources, "PromodPanelView.cs"));
+            Check("vote pictures: every one loaded is kept to be dropped", true, vote.Contains("if (sprite != null) pictures.Add(sprite);"));
+            Check("vote pictures: loaded in one place", 2, vote.Split(new[] { "ArenaPictures.Load(" }, StringSplitOptions.None).Length);
+            Check("vote pictures: dropped with the panel", true,
+                System.Text.RegularExpressions.Regex.IsMatch(view, @"void OnDestroy\(\)\s*\{[^}]*votePanel\.DropPictures\(\)"));
         }
 
         private static void ArenaCaching()

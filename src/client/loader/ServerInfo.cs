@@ -24,7 +24,7 @@ namespace Promod.Client
             foreach (string key in Wholes) { long? value = Whole(body[key]); if (value != null) info[key] = value.Value; }
             foreach (string key in Flags) { JValue value = body[key] as JValue; if (value != null && value.Type == JTokenType.Boolean) info[key] = (bool)value; }
             JValue minutes = body["roundMinutes"] as JValue;
-            if (minutes != null && (minutes.Type == JTokenType.Integer || minutes.Type == JTokenType.Float)) info["roundMinutes"] = (double)minutes;
+            if (Limits.IsWhole(minutes) || (minutes != null && minutes.Type == JTokenType.Float)) info["roundMinutes"] = (double)minutes;
             JArray seated = body["seated"] as JArray;
             if (seated != null && seated.Count == 2 && Whole(seated[0]) != null && Whole(seated[1]) != null)
                 info["seated"] = new JArray(Whole(seated[0]).Value, Whole(seated[1]).Value);
@@ -57,12 +57,11 @@ namespace Promod.Client
             return text.Length > MaxText ? text.Substring(0, MaxText) : text;
         }
 
+        // A count, a port, a size: what the browser reads as an int. A longer
+        // one would throw there, and one listed server would close the whole list.
         private static long? Whole(JToken token)
         {
-            JValue value = token as JValue;
-            if (value == null || value.Type != JTokenType.Integer) return null;
-            try { return (long)value; }
-            catch (OverflowException) { return null; }
+            return Limits.IsWhole(token) && (long)token >= 0 && (long)token <= int.MaxValue ? (long?)token : null;
         }
 
         // The rules the loadouts are made for: a shipped ruleset, unmodified.

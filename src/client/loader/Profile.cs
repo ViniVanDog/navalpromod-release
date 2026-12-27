@@ -59,6 +59,9 @@ namespace Promod.Client
         // there with the player's own loadouts.
         public JObject Places = new JObject();
         public const int MaxPlaces = 50;
+        // Demos: each battle recorded, and how many and how much of them is kept (0: no limit).
+        public bool DemoRecord = true;
+        public int DemoMost = DemoStore.DefaultMost, DemoMegabytes = DemoStore.DefaultMegabytes;
         public TlsBook Tls = new TlsBook();        // servers' TLS ports and key pins (Tls.cs)
 
         // The official battle sets, in the rotation's order (official_loadouts.json).
@@ -104,6 +107,12 @@ namespace Promod.Client
                     profile.Fittings = CleanFittings(data["fittings"] as JObject);
                     profile.Places = CleanPlaces(data["servers"] as JObject);
                     profile.Tls = TlsBook.Parse(data["tls"]);
+                    if (data["demos"] is JObject demos)
+                    {
+                        profile.DemoRecord = demos["record"] == null || demos["record"].Type != JTokenType.Boolean || (bool)demos["record"];
+                        profile.DemoMost = Limit(demos["most"], DemoStore.DefaultMost);
+                        profile.DemoMegabytes = Limit(demos["megabytes"], DemoStore.DefaultMegabytes);
+                    }
                     profile.Sets = data["sets"] is JObject ? CleanSets((JObject)data["sets"]) : CleanSets(OlderSets(data, profile.Fittings));
                     JValue perShip = data["perShip"] as JValue;
                     if (perShip == null || perShip.Type != JTokenType.Boolean || !(bool)perShip) profile.GiveShipsTheirSets();
@@ -132,6 +141,12 @@ namespace Promod.Client
             }
             profile.SecureMaster();
             return profile;
+        }
+
+        // A limit typed by hand may be any whole number; anything else is the usual one.
+        private static int Limit(JToken value, int usual)
+        {
+            return value != null && value.Type == JTokenType.Integer && (long)value >= 0 && (long)value <= int.MaxValue ? (int)value : usual;
         }
 
         // The project's master over https://, wherever the profile names it.
@@ -184,6 +199,7 @@ namespace Promod.Client
                 data["favourites"] = new JArray(Favourites.ToArray());
                 data["history"] = new JArray(History.ToArray());
                 data["perShip"] = true;
+                data["demos"] = new JObject { { "record", DemoRecord }, { "most", DemoMost }, { "megabytes", DemoMegabytes } };
                 // Fittings and Sets are written as they stand, never put inside "data": a token given a parent
                 // stays in it, so each later Save and Loadouts() would copy every loadout (Newtonsoft copies a
                 // token that has one). Same text as data.ToString() with them inside.

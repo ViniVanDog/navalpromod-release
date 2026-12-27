@@ -13,9 +13,74 @@ namespace Promod.Client
     // sizes, master listings and URLs, installer checks, server text and logs.
     internal static partial class Program
     {
+        // As the battle server reads them (decode_aim_report; its own test
+        // packs the same numbers).
+        private static void Eyesights()
+        {
+            // An honest captain at 25 pictures a second: the camera swings, the picture with it.
+            Eyesight eyes = new Eyesight();
+            int frame = 0; float now = 0f; bool ever = false;
+            for (; frame < 500; frame++, now += .04f)
+            {
+                float x = (float)System.Math.Sin(now * 5), z = (float)System.Math.Cos(now * 5);
+                eyes.Looked(frame, now, x, -.1f, z, false);
+                ever |= eyes.Unseen(now);
+                eyes.Drawn(frame, now + .01f, x, -.1f, z, x, -.1f, z);
+            }
+            Check("eyesight: a camera swung about is seen", false, ever);
+            // On its way to another view the picture lags; but not for ever.
+            for (int end = frame + 50; frame < end; frame++, now += .04f) { eyes.Looked(frame, now, 0, 0, 1, true); ever |= eyes.Unseen(now); eyes.Drawn(frame, now, 1, 0, 1, 0, 0, 1); }
+            Check("eyesight: changing views is seen", false, ever);
+            for (int end = frame + 75; frame < end; frame++, now += .04f) { eyes.Looked(frame, now, 0, 0, 1, true); eyes.Drawn(frame, now, 1, 0, 1, 0, 0, 1); }
+            Check("eyesight: a change of views that never ends is not", true, eyes.Unseen(now));
+            // The guns turned to one look and the picture drawn of another, one frame in ten.
+            eyes = new Eyesight(); int told = 0;
+            for (frame = 0, now = 0f; frame < 500; frame++, now += .04f)
+            {
+                bool swap = frame % 10 == 0; float x = swap ? .3f : 0f;
+                eyes.Looked(frame, now, x, 0, 1, false);
+                if (eyes.Unseen(now)) told++;
+                eyes.Drawn(frame, now, 0, 0, 1, 0, 0, 1);
+            }
+            Check("eyesight: a camera swapped back before the picture", 499, told);
+            // The same with the camera left there and only the picture drawn elsewhere.
+            eyes = new Eyesight(); eyes.Looked(1, 0f, .3f, 0, 1, false); eyes.Drawn(1, 0f, 0, 0, 1, .3f, 0, 1);
+            Check("eyesight: a picture of something else", true, eyes.Unseen(.02f));
+            // No picture at all; in another view nothing is asked.
+            eyes = new Eyesight();
+            for (frame = 0, now = 0f; frame < 30; frame++, now += .04f) eyes.Looked(frame, now, 0, 0, 1, false);
+            Check("eyesight: no picture for a second", true, eyes.Unseen(now));
+            eyes.Elsewhere();
+            Check("eyesight: another view", false, eyes.Unseen(now));
+            eyes.Looked(frame, now, 0, 0, 1, false);
+            Check("eyesight: and back", false, eyes.Unseen(now));
+            eyes.Drawn(frame, now, float.NaN, 0, 1, 0, 0, 1);
+            Check("eyesight: a picture that is no direction", true, eyes.Unseen(now));
+        }
+
+        private static void AimReports()
+        {
+            Check("aim report: right side, not aiming", (byte)0x90, AimReport.Flags(false, 1));
+            Check("aim report: mortars, aiming", (byte)0xC1, AimReport.Flags(true, 4));
+            Check("aim report: no such side, the stock flag alone", (byte)1, AimReport.Flags(true, 5));
+            Check("aim report: 30 degrees", (short)5333, AimReport.Angle(30f / 90f));
+            Check("aim report: 180 degrees back", (short)-32000, AimReport.Angle(-2f));
+            Check("aim report: past the end", (short)32767, AimReport.Angle(9f));
+            Check("aim report: not a number", (short)0, AimReport.Angle(float.NaN));
+            Check("aim report: a height", (short)-540, AimReport.Degrees(-1.5f));
+            Check("aim report: straight up", (short)32400, AimReport.Degrees(90f));
+            Check("aim report: a direction, the short way round", (short)-16200, AimReport.Direction(270f));
+            Check("aim report: no direction", (short)0, AimReport.Direction(float.PositiveInfinity));
+            Check("aim report: the camera's height", (ushort)912, AimReport.Centimetres(9.12f));
+            Check("aim report: under water", (ushort)0, AimReport.Centimetres(-3f));
+            Check("aim report: far up", (ushort)65535, AimReport.Centimetres(1e9f));
+        }
+
         private static void InputChecks()
         {
             ServerKeys();
+            AimReports();
+            Eyesights();
             SteamTickets();
             ArenaPackNames();
             AnswerLimits();
@@ -88,8 +153,8 @@ namespace Promod.Client
             Check("the raw key never appears in the join body", false, wire.Contains(raw));
             Check("the join body's key is 64 lower-case hex (the lobby's key_valid)", true,
                   body.Value<string>("key").Length == 64 && ArenaPack.ValidSha(body.Value<string>("key")));
-            Check("protocol 4 (the lobby refuses 3: 0.1.1)", 4, body.Value<int>("protocol"));
-            Check("a 0.1.1 server is older", "older Promod server", Version.Incompatible(new JObject { ["protocol"] = 3 }, null));
+            Check("protocol 5 (the lobby refuses 4: 0.1.2)", 5, body.Value<int>("protocol"));
+            Check("a 0.1.2 server is older", "older Promod server", Version.Incompatible(new JObject { ["protocol"] = 4 }, null));
             Check("a protocol 2 server is older", "older Promod server", Version.Incompatible(new JObject { ["protocol"] = 2 }, null));
 
             string folder = Path.Combine(Path.GetTempPath(), "promod-identity-" + Guid.NewGuid().ToString("N"));
@@ -109,6 +174,14 @@ namespace Promod.Client
                 string second = Profile.Load().Key;
                 Check("deleting the key line gives a new key", false, second == first);
                 Check("which is saved", second, Profile.Load().Key);
+                Profile demos = Profile.Load(); Check("demos: recorded, 50 and 1 GB, unless changed", "True 50 1024", demos.DemoRecord + " " + demos.DemoMost + " " + demos.DemoMegabytes);
+                demos.DemoRecord = false; demos.DemoMost = 0; demos.DemoMegabytes = 300; demos.Save(); demos = Profile.Load();
+                Check("demos: the player's own", "False 0 300", demos.DemoRecord + " " + demos.DemoMost + " " + demos.DemoMegabytes);
+                foreach (string typed in new[] { "-5", "\"many\"", "1.5", "99999999999", "null", "[]" })
+                {
+                    File.WriteAllText(saved, File.ReadAllText(saved).Replace("\"most\": 0", "\"most\": " + typed));
+                    Check("demos: no such limit: " + typed, "50 " + second, Profile.Load().DemoMost + " " + Profile.Load().Key); demos.Save();
+                }
             }
             finally
             {

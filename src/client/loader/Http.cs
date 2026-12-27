@@ -29,6 +29,12 @@ namespace Promod.Client
 
         // The profile's TLS ports and key pins (Tls.cs); set by Driver.Awake.
         public static TlsBook Book;
+        // The answers waited for: given up by Deliver when they take too long (AnswerClock).
+        private sealed class Waiting { public AnswerClock Clock; public Action GiveUp; public Func<bool> Answered; }
+        private static readonly List<Waiting> Out = new List<Waiting>();
+        private const double WholeDownload = 900;   // seconds: an arena pack or an update on a slow line
+        private static readonly Stopwatch Frames = new Stopwatch();
+
         private static readonly List<string> FellBack = new List<string>();   // logged once each
 
         public static void Get(string url, Reply callback)
@@ -47,7 +53,7 @@ namespace Promod.Client
             // A join may wait on Steam's check (the server gives it 20 s).
             int timeout = url.EndsWith("/promod/join", StringComparison.Ordinal) ? 30 : 8;
             byte[] raw = body != null ? Encoding.UTF8.GetBytes(body.ToString(Newtonsoft.Json.Formatting.None)) : null;
-            Fetch(url, method, raw, session, Limits.MaxJson, timeout, delegate(int status, byte[] data, string failure, string location)
+            Fetch(url, method, raw, session, Limits.MaxJson, timeout, timeout + 12, delegate(int status, byte[] data, string failure, string location)
             {
                 Done done = new Done { Callback = callback, Milliseconds = (float)clock.Elapsed.TotalMilliseconds, Status = status };
                 if (failure != null) done.Error = failure;
@@ -68,13 +74,13 @@ namespace Promod.Client
         public static void GetBytes(string url, long maxBytes, Bytes callback, int timeoutSeconds = 60, bool followRelease = false,
                                     bool fileHost = false)
         {
-            Fetch(url, HTTPMethods.Get, null, null, maxBytes, timeoutSeconds, delegate(int status, byte[] data, string failure, string location)
+            Fetch(url, HTTPMethods.Get, null, null, maxBytes, timeoutSeconds, WholeDownload, delegate(int status, byte[] data, string failure, string location)
             {
                 Uri next = followRelease && failure == null ? UpdateChecks.DownloadRedirect(status, location) : null;
                 if (next != null)
                 {
                     // The release's own file host: the signed size and sha256 check the bytes.
-                    Fetch(next.AbsoluteUri, HTTPMethods.Get, null, null, maxBytes, timeoutSeconds, delegate(int status2, byte[] data2, string failure2, string location2)
+                    Fetch(next.AbsoluteUri, HTTPMethods.Get, null, null, maxBytes, timeoutSeconds, WholeDownload, delegate(int status2, byte[] data2, string failure2, string location2)
                     {
                         string error2 = failure2 ?? (status2 != 200 ? "HTTP " + status2 : null);
                         byte[] body2 = error2 == null ? data2 : null;
@@ -100,7 +106,8 @@ namespace Promod.Client
         // a file whose bytes the signed release checks, so no pin is needed).
         // An https:// server URL that has never answered is tried once over
         // plain HTTP if TLS fails for any reason but a refused key.
-        private static void Fetch(string url, HTTPMethods method, byte[] raw, string session, long maxBytes, int timeoutSeconds,
+        // whole: the most seconds for all of the answer (AnswerClock).
+        private static void Fetch(string url, HTTPMethods method, byte[] raw, string session, long maxBytes, int timeoutSeconds, double whole,
                                   Action<int, byte[], string, string> finish, bool anyCertificate = false)
         {
             CertificateCheck check = null;
@@ -120,17 +127,27 @@ namespace Promod.Client
                             FellBack.Add(Tls.Authority(url));
                             Log.Info("TLS to " + Tls.Authority(url) + " failed (" + failure + "); using plain HTTP until it works");
                         }
-                    Fetch(plain, method, raw, session, maxBytes, timeoutSeconds, secure);
+                    Fetch(plain, method, raw, session, maxBytes, timeoutSeconds, whole, secure);
                 };
             }
             BodyBuffer received = new BodyBuffer(maxBytes);
             bool delivered = false;
+            HTTPRequest request = null;
+            Waiting waiting = new Waiting { Clock = new AnswerClock(whole, Math.Min(whole, timeoutSeconds + 12)), Answered = () => delivered };
+            waiting.GiveUp = delegate
+            {
+                if (delivered) return;
+                delivered = true;
+                try { if (request != null) request.Abort(); } catch (Exception) { }
+                finish(0, null, Lang.T("connection.no_answer"), null);
+            };
             try
             {
-                HTTPRequest request = new HTTPRequest(new Uri(url), method, true, true,
+                request = new HTTPRequest(new Uri(url), method, true, true,
                     delegate(HTTPRequest sent, HTTPResponse response)
                     {
                         if (delivered) return;
+                        waiting.Clock.Heard();
                         if (response == null)
                         {
                             delivered = true;
@@ -182,6 +199,7 @@ namespace Promod.Client
                     request.AddHeader("Content-Type", "application/json");
                     request.RawData = raw;
                 }
+                lock (Gate) Out.Add(waiting);
                 request.Send();
             }
             catch (Exception exception)
@@ -194,8 +212,27 @@ namespace Promod.Client
             }
         }
 
+        // Once a frame, on the main thread.
+        private static void Watch()
+        {
+            double frame = Frames.Elapsed.TotalSeconds;
+            Frames.Reset();
+            Frames.Start();
+            List<Waiting> late = null;
+            lock (Gate)
+                for (int i = Out.Count - 1; i >= 0; i--)
+                {
+                    bool answered = Out[i].Answered();
+                    if (!answered && !Out[i].Clock.Over(frame)) continue;
+                    if (!answered) (late ?? (late = new List<Waiting>())).Add(Out[i]);
+                    Out.RemoveAt(i);
+                }
+            if (late != null) foreach (Waiting waiting in late) waiting.GiveUp();
+        }
+
         public static void Deliver()
         {
+            Watch();
             Done[] ready;
             lock (Gate)
             {
